@@ -56,88 +56,116 @@ trap 'rm -rf "$TMPDIR"' EXIT
 
 cat <<'MK_EOF' > "$TMPDIR/mkbkp.sh"
 #!/bin/bash
-
+# BACKUP MANAGER V1.6
+set -Eeuo pipefail
+umask 077
 IP="${1:-}"
 USERSSH="${2:-}"
-PASS="${3:-}"
+export SSHPASS="${3:-}"
 PORT="${4:-22}"
-
-BASE="/etc/scripts"
-TGCONF="$BASE/backup-telegram.conf"
-TMPBASE="/tmp/mkbkp"
-DATA="$(date +%Y%m%d-%H%M%S)"
-
-[ -n "$IP" ] && [ -n "$USERSSH" ] && [ -n "$PASS" ] || {
-    echo "Uso: $0 IP USUARIO SENHA [PORTA]"
-    exit 1
+[[ -n "$IP" && -n "$USERSSH" && -n "$SSHPASS" && "$PORT" =~ ^[0-9]+$ ]] || exit 1
+. /etc/scripts/backup-telegram.conf
+COMPAC=zip
+: "${TOKEN:?}" "${CHATID:?}"
+D=$(mktemp -d)
+trap 'rm -rf -- "$D"' EXIT
+SSH=(-p "$PORT" -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new)
+SCP=(-P "$PORT" -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new)
+target="$USERSSH@$IP"
+ros(){ sshpass -e ssh "${SSH[@]}" "$target" "$1" </dev/null; }
+checked(){
+ local out
+ out=$(ros "$1" 2>&1) || return 1
+ ! grep -qiE 'failure|syntax error|bad command|expected end|not enough permissions|permission denied|input does not match|expected command' <<< "$out"
 }
-
-[ -f "$TGCONF" ] || { echo "❌ Telegram não configurado: $TGCONF"; exit 1; }
-. "$TGCONF"
-
-mkdir -p "$TMPBASE"
-
-SSH_OPTS=(-p "$PORT" -o ConnectTimeout=15 -o ConnectionAttempts=1 -o StrictHostKeyChecking=accept-new)
-SCP_OPTS=(-P "$PORT" -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new)
-
-IDENTITY="$(sshpass -p "$PASS" ssh "${SSH_OPTS[@]}" "$USERSSH@$IP" ':put [/system identity get name]' </dev/null 2>/dev/null | tr -d '\r')"
-[ -n "$IDENTITY" ] || { echo "❌ Falha ao obter Identity de $IP."; exit 1; }
-
-SAFE_ID="$(echo "$IDENTITY" | tr ' /\\:' '____')"
-REMOTE="routeros-${SAFE_ID}-${DATA}"
-LOCAL_RSC="$TMPBASE/${REMOTE}.rsc"
-ZIPFILE="$TMPBASE/${REMOTE}.zip"
-
+download(){
+ local f="$1" n
+ for n in 1 2 3; do
+  rm -f "$D/$f"
+  if sshpass -e scp -O "${SCP[@]}" "$target:$f" "$D/$f" >/dev/null 2>&1 && [[ -s "$D/$f" ]]; then return 0; fi
+  rm -f "$D/$f"
+  if sshpass -e scp "${SCP[@]}" "$target:$f" "$D/$f" >/dev/null 2>&1 && [[ -s "$D/$f" ]]; then return 0; fi
+  sleep 3
+ done
+ return 1
+}
+alert(){ curl -fsS --max-time 30 --data-urlencode "chat_id=$CHATID" --data-urlencode "text=$1" "https://api.telegram.org/bot${TOKEN}/sendMessage" >/dev/null 2>&1 || true; }
+IDENTITY=$(ros ':put [/system identity get name]' | tr -d '\r') || { alert "❌ Falha SSH: $IP"; exit 1; }
+VERSION=$(ros ':put [/system resource get version]' | tr -d '\r') || { alert "❌ Falha RouterOS: $IP"; exit 1; }
+SAFE=$(printf '%s' "$IDENTITY" | tr -cd '[:alnum:]_-')
+REMOTE="routeros-${SAFE:-mikrotik}-$(date +%Y%m%d-%H%M%S)-$$"
+RSC="$REMOTE.rsc"
+BIN="$REMOTE.backup"
+FILES=()
 echo "📡 Identity: $IDENTITY"
 echo "💾 Gerando export RouterOS..."
-
-if ! sshpass -p "$PASS" ssh "${SSH_OPTS[@]}" "$USERSSH@$IP" \
-    "/export hide-sensitive file=\"$REMOTE\"" </dev/null >/dev/null 2>&1; then
-    echo "⚠️ Tentando export sem hide-sensitive..."
-    sshpass -p "$PASS" ssh "${SSH_OPTS[@]}" "$USERSSH@$IP" \
-        "/export file=\"$REMOTE\"" </dev/null >/dev/null 2>&1 || {
-        echo "❌ Falha ao gerar export."
-        exit 1
-    }
+case "$VERSION" in
+ 6.*) MODES=("" "show-sensitive");;
+ 7.*) MODES=("show-sensitive" "hide-sensitive=no");;
+ *) MODES=("show-sensitive" "hide-sensitive=no");;
+esac
+for mode in "${MODES[@]}"; do
+ checked "/file remove [find where name=\"$RSC\"]" || true
+ if checked "/export $mode file=\"$REMOTE\"" && download "$RSC" && ! grep -qiE '^#.*(error|failure|timeout)' "$D/$RSC"; then
+  FILES+=("$RSC")
+  break
+ fi
+done
+checked "/file remove [find where name=\"$RSC\"]" || true
+echo "💾 Gerando backup binário..."
+if checked "/system backup save name=\"$REMOTE\" dont-encrypt=yes" && download "$BIN"; then FILES+=("$BIN"); fi
+checked "/file remove [find where name=\"$BIN\"]" || true
+if (( ${#FILES[@]} == 0 )); then alert "❌ Falha de backup: $IDENTITY"; exit 1; fi
+cd "$D"
+if [[ "$COMPAC" == zip ]]; then
+ ARCHIVE="$REMOTE.zip"
+ zip -q "$ARCHIVE" "${FILES[@]}"
+ unzip -tq "$ARCHIVE" >/dev/null
+else
+ ARCHIVE="$REMOTE.tar.gz"
+ tar -zcf "$ARCHIVE" "${FILES[@]}"
+ tar -tzf "$ARCHIVE" >/dev/null
 fi
-
-sleep 2
-
-echo "📥 Baixando export..."
-sshpass -p "$PASS" scp "${SCP_OPTS[@]}" "$USERSSH@$IP:${REMOTE}.rsc" "$LOCAL_RSC" >/dev/null 2>&1 || {
-    echo "❌ Falha no SCP do export."
-    exit 1
-}
-
-sshpass -p "$PASS" ssh "${SSH_OPTS[@]}" "$USERSSH@$IP" "/file remove \"$REMOTE.rsc\"" </dev/null >/dev/null 2>&1 || true
-
-cd "$TMPBASE" || exit 1
-zip -q "$(basename "$ZIPFILE")" "$(basename "$LOCAL_RSC")" || exit 1
-
-TAM="$(du -h "$ZIPFILE" | awk '{print $1}')"
+STATUS="⚠️ Backup parcial"
+(( ${#FILES[@]} == 2 )) && STATUS="✅ RSC + backup binário gerados"
+CREDENTIALS="⚠️ Credenciais: não verificadas"
+if [[ " ${FILES[*]} " == *" $RSC "* ]]; then
+ CREDENTIALS=$(python3 - "$D/$RSC" <<'AUDIT'
+import re,sys
+from pathlib import Path
+s=Path(sys.argv[1]).read_text(errors='replace')
+s=re.sub(r'\\\r?\n[ \t]*','',s)
+pattern=r'(?<!\S)(?:password|secret|private-key|preshared-key|ipsec-secret|authentication-password|encryption-password|wpa-pre-shared-key|wpa2-pre-shared-key|passphrase)=("(?:\\.|[^"\\])*"|[^\s]+)'
+count=0
+for line in s.splitlines():
+    if line.lstrip().startswith('#'): continue
+    for m in re.finditer(pattern,line,re.I):
+        v=m.group(1).strip('"')
+        if v and not re.fullmatch(r'\*+|<hidden>|<redacted>|\[hidden\]',v,re.I):
+            count+=1
+print('🔐 Credenciais: campos presentes ({}); completude não auditada'.format(count) if count else '⚠️ Credenciais: nenhum campo sensível identificado')
+AUDIT
+ ) || CREDENTIALS="⚠️ Credenciais: não verificadas"
+fi
+SIZE=$(python3 -c 'import os,sys; print(("{:.1f}".format(os.path.getsize(sys.argv[1])/1024)).replace(".",",")+" KB")' "$ARCHIVE")
 CAPTION="💾 ROUTEROS - $IDENTITY
 📅 Backup: $(date +%d/%m/%Y)
 🕐 Horário: $(date +%H:%M:%S)
-📦 Arquivo: $(basename "$ZIPFILE")
-📊 Tamanho: $TAM"
-
+📦 Arquivo: $ARCHIVE
+📊 Tamanho: $SIZE
+⚙️ RouterOS: $VERSION
+$STATUS
+$CREDENTIALS"
 echo "📲 Enviando ao Telegram..."
-RESP="$(curl -s --connect-timeout 15 \
-    -F "chat_id=$CHATID" \
-    -F "caption=$CAPTION" \
-    -F "document=@$ZIPFILE" \
-    "https://api.telegram.org/bot${TOKEN}/sendDocument")"
-
-if echo "$RESP" | grep -q '"ok":true'; then
-    echo "✅ Backup RouterOS enviado com sucesso."
-    rm -f "$LOCAL_RSC" "$ZIPFILE"
-    exit 0
+if RESP=$(curl -fsS --connect-timeout 15 --max-time 180 -F "chat_id=$CHATID" -F "caption=$CAPTION" -F "document=@$D/$ARCHIVE" "https://api.telegram.org/bot${TOKEN}/sendDocument") && printf '%s' "$RESP" | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)'; then
+ echo "✅ Backup RouterOS enviado com sucesso."
+else
+ install -d -m 700 /var/lib/mkbkp/pendentes
+ install -m 600 "$ARCHIVE" "/var/lib/mkbkp/pendentes/$ARCHIVE"
+ echo "❌ Falha no Telegram; arquivo preservado."
+ exit 1
 fi
-
-echo "❌ Telegram recusou o envio."
-echo "$RESP"
-exit 1
-
+(( ${#FILES[@]} == 2 )) || exit 2
 MK_EOF
 
 cat <<'DUDE_EOF' > "$TMPDIR/dudebkp.sh"
