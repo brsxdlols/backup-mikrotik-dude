@@ -27,7 +27,7 @@ const labels = {
   ssh_conexao: "Falha de conexão SSH", transferencia: "Falha de transferência",
   telegram_api: "Falha na API do Telegram", geracao: "Falha de geração", integridade: "Falha de integridade",
   espaco: "Espaço insuficiente", senha_incorreta: "Senha incorreta.",
-  chave_de_recuperacao_pendente: "Cadastre a chave pública age para liberar os backups e os envios.",
+  telegram_arquivo_sem_criptografia: "Este backup está disponível apenas no armazenamento local.",
   nenhum_equipamento_ativo_para_backup: "Nenhum equipamento está ativo no novo agendador.",
   chave_ssh_do_equipamento_pendente: "Chave SSH do equipamento ainda não validada.",
   limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
@@ -137,21 +137,15 @@ function render() {
   const active = devices.filter(device => device.enabled && !device.migration_pending);
   const batchHelp = find("#backup-all-help");
   let unavailable = "";
-  if (!state.recovery) {
-    unavailable = "Os backups do addon aguardam a chave pública de recuperação age.";
-    if (devices.some(device => device.migration_pending)) {
-      unavailable += " Os equipamentos importados também precisam concluir a migração.";
-    }
-  } else if (!active.length) {
+  if (!active.length) {
     unavailable = devices.some(device => device.migration_pending)
-      ? "Conclua a migração para liberar os backups em lote."
+      ? "Valide os equipamentos importados antes de concluir a migração e liberar os backups em lote."
       : "Ative pelo menos um equipamento para executar backups em lote.";
   }
   find("#backup-all").disabled = Boolean(unavailable);
   batchHelp.textContent = unavailable;
   batchHelp.hidden = !unavailable;
-  const scheduler = !state.recovery ? "Aguardando chave de recuperação" :
-    (Date.now() / 1000 - state.heartbeat < 180 ? "Ativo" : "Sem sinal recente");
+  const scheduler = Date.now() / 1000 - state.heartbeat < 180 ? "Ativo" : "Sem sinal recente";
   const individualDestinations = devices.filter(device => device.individual_telegram).length;
   const telegram = state.settings.token_set && state.settings.chat ? "Destino global configurado" :
     (individualDestinations ? individualDestinations + " com destino individual" : "Sem destino configurado");
@@ -186,10 +180,13 @@ function render() {
     actions.append(button("Editar", () => edit(device)), button("Testar SSH", () => testSsh(device)),
       button("Histórico", () => {find("#history-device").value = id; showHistory(); find("#history-device").focus();}),
       button("Credenciais", () => reveal(id)));
-    if (!device.migration_pending) {
+    if (device.migration_pending) {
+      actions.append(queued("Validar backup local", "preview"));
+    } else {
       actions.append(queued("Backup agora", "backup"), queued("Verificar último", "verify"),
-        queued("Testar Telegram", "telegram_test"), queued("Enviar último", "send"),
+        queued("Testar Telegram", "telegram_test"),
         button(device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")));
+      if (state.recovery) actions.append(queued("Enviar último", "send"));
     }
     actions.append(button("Remover", () => {
       if (window.confirm("Remover o cadastro de " + device.name + "? Os backups existentes serão preservados.")) {
@@ -205,7 +202,7 @@ function render() {
   diagnostics.replaceChildren();
   Object.entries({"Versão do addon": state.version, "Worker": scheduler, "Banco de dados": "SQLite acessível",
     "Espaço livre": size(state.disk_free), "Chaves de host SSH": state.known_hosts ? "Arquivo presente" : "Arquivo ausente",
-    "Destinatário de recuperação": state.recovery ? "Arquivo presente" : "Arquivo ausente",
+    "Formato dos backups": state.recovery ? "ZIP cifrado" : "ZIP de armazenamento local",
     "Migração pendente": devices.filter(device => device.migration_pending).length
   }).forEach(([key, value]) => diagnostics.append(node("dt", key), node("dd", value)));
   showHistory();

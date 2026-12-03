@@ -4,13 +4,15 @@
 
 Versão 0.1.0-rc.1 para revisão e homologação. O addon mantém menu, configuração Telegram, banco, cron e diretórios próprios. Consulte a [matriz de homologação](HOMOLOGACAO.md).
 
+O acesso ao painel e às operações segue a opção **Geral → Backup** do usuário ativo no MK-AUTH. Sem destinatário age, a instalação completa gera ZIPs locais no diretório restrito do addon. A chave age é opcional para armazenamento local e exigida somente para enviar o arquivo de backup ao Telegram.
+
 ## Instalação em laboratório
 
 Requisitos: Linux com Python 3.8+, Cryptography, Paramiko 3.2+, SQLite com funções JSON, age, cron, sudo, visudo e utilitários de administração. O MK-AUTH precisa fornecer a sessão nativa, mysqli, a permissão **perm_backup** e o esquema de autenticação observado no addon Backup Telegram.
 
-1. Gere uma identidade age na estação de recuperação, teste-a com um ZIP sintético e transfira somente os destinatários públicos para o servidor.
+1. Para habilitar envio de arquivos ao Telegram, gere uma identidade age na estação de recuperação, teste-a com um ZIP sintético e transfira somente os destinatários públicos para o servidor. Para uso exclusivamente local, siga para a checagem do ambiente.
 2. Execute **bash backup-manager.sh --check** na réplica de laboratório. Use **--php /caminho/php** e **--web-user nome** quando o ambiente exigir. Confira também a versão do PHP do Apache e a execução sob seu perfil AppArmor.
-3. Instale com **bash backup-manager.sh --recipients /caminho/recipients.txt --recovery-confirmed**. Anote o snapshot informado. Registre as chaves de host previamente verificadas em **/etc/mka-backup-rede/known_hosts**. Para portas não padrão, use a forma **[host]:porta**. Identidades SSH de equipamento ficam em **/etc/mka-backup-rede/ssh/** com acesso restrito a root e ao grupo do worker.
+3. Instale com **bash backup-manager.sh** para armazenamento local. Para habilitar a cifragem e o envio de arquivos ao Telegram, acrescente **--recipients /caminho/recipients.txt --recovery-confirmed**. Anote o snapshot informado. Registre as chaves de host previamente verificadas em **/etc/mka-backup-rede/known_hosts**. Para portas não padrão, use a forma **[host]:porta**. Identidades SSH de equipamento ficam em **/etc/mka-backup-rede/ssh/** com acesso restrito a root e ao grupo do worker.
 4. Abra **Provedor → Backup MikroTik e The Dude**. O atalho com ícone de disquete fica logo abaixo de **Backup Telegram** quando o bloco desse addon está presente. Valide a página com usuários com e sem permissão, confira a confirmação de senha e use equipamento descartável para o teste de conexão e restauração.
 
 **atualizar.sh** usa o mesmo instalador. Faça um snapshot da réplica ou uma cópia SQLite consistente antes de atualizar. A URL universal atualmente publicada continua servindo o instalador original. O script deste pacote pode rodar localmente ou receber **--release URL SHA256** para um tar.gz revisado com raiz **backup-mikrotik-dude**. A continuidade da URL publicada com o addon web requer publicação posterior à homologação.
@@ -21,7 +23,7 @@ Em hosts antigos, prepare Python e age em um diretório próprio administrado po
 
 1. Em laboratório, faça snapshot e preserve uma cópia restrita de **/etc/scripts**, **/opt/backup-manager-v3**, crontabs e configurações. Consulte **python3 /usr/local/lib/mka-backup-rede/migration.py** para perfis, regras ativas e pendências. O argumento **--root /pasta/da/fixture** serve para inventário offline.
 2. Após validar a ponte local, o instalador importa os cadastros compatíveis em uma transação, tanto na instalação completa quanto em **--panel-only**. Use **--stage** para repetir a importação isoladamente. Os registros entram em quarentena com os horários preservados. Formatos de cron compostos ou desconhecidos e duplicidades exigem revisão. A identificação V1/V2 é conjunta quando as assinaturas se sobrepõem.
-3. Com os IDs obtidos no painel ou na CLI, rode **migration.py --preview ID** para cada equipamento. O worker vai criar arquivos temporários no equipamento e armazenar o resultado local cifrado. Consulte **Validação local** no histórico.
+3. Use **Validar backup local** no painel ou rode **migration.py --preview ID** para cada equipamento. O worker cria arquivos temporários no equipamento e armazena o resultado localmente. Consulte **Validação local** no histórico.
 4. Depois do ensaio de restauração, desative somente as regras correspondentes aos cadastros aprovados e preserve as linhas originais. Verifique outras fontes de agendamento, como timers e agendadores externos. **migration.py --activate ID** exige arquivo de validação íntegro e recusa a ativação enquanto encontra rotinas antigas nos crons conhecidos. Repita **--activate ID** para efetivar vários cadastros em uma transação.
 5. Confira o próximo horário e valide o Telegram em um destino isolado. O histórico anterior permanece nos arquivos originais. O histórico do painel começa com as operações do addon.
 

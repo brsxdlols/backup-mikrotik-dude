@@ -22,7 +22,8 @@ import transport
 DATA = Path("/var/lib/mka-backup-rede")
 CONFIG = Path("/etc/mka-backup-rede")
 SECRET = ("password", "token")
-OPS = ("backup", "connection", "verify", "send", "telegram_test")
+OPS = ("backup", "connection", "verify", "send", "telegram_test", "preview")
+ARCHIVE_NAME = re.compile(r"mka-[0-9a-f]{32}\.zip(?:\.age)?")
 VERSION = "0.1.0-rc.1"
 BRIDGE_PORT = 37641
 TOKEN = r"\d{5,20}:[A-Za-z0-9_-]{20,150}"
@@ -181,7 +182,7 @@ def latest(conn, key):
     for row in conn.execute("SELECT id,result FROM jobs WHERE device=? AND operation='backup' AND result IS NOT NULL ORDER BY id DESC", (key,)):
         info = json.loads(row["result"])
         name = info.get("file", "")
-        if re.fullmatch(r"mka-[0-9a-f]{32}\.zip\.age", name) and (DATA / "archives" / name).is_file():
+        if ARCHIVE_NAME.fullmatch(name) and (DATA / "archives" / name).is_file():
             return row["id"], info, DATA / "archives" / name
     raise transport.BackupError("sem_backup")
 
@@ -201,6 +202,8 @@ def telegram_destination(conn, device):
 
 
 def send_archive(conn, device, result, path):
+    if path.suffix != ".age":
+        raise transport.BackupError("telegram_arquivo_sem_criptografia")
     token, chat = telegram_destination(conn, device)
     stamp = dt.datetime.fromtimestamp(result["timestamp"])
     size = f'{path.stat().st_size / 1024:.1f}'.replace(".", ",")
@@ -257,7 +260,7 @@ def operate(conn, key, operation, device):
         raise transport.BackupError("espaco")
     if operation == "backup":
         settings = get_settings(conn)
-        used = sum(path.stat().st_size for path in (DATA / "archives").glob("*.age"))
+        used = sum(path.stat().st_size for path in (DATA / "archives").iterdir() if ARCHIVE_NAME.fullmatch(path.name))
         if used >= settings.get("limit_mb", 10240) * 1024**2:
             raise transport.BackupError("limite_armazenamento")
     with transport.connect(device, CONFIG / "known_hosts") as client:
@@ -270,9 +273,12 @@ def operate(conn, key, operation, device):
         work.mkdir(mode=0o700)
 
         def preserve(path):
-            pending = work / (path.name + ".age")
+            recipients = CONFIG / "recipients"
+            pending = work / (path.name + ".age") if recipients.is_file() else path
             target = DATA / "archives" / pending.name
-            transport.age(path, pending, "-R", CONFIG / "recipients")
+            if pending != path:
+                transport.age(path, pending, "-R", recipients)
+            pending.chmod(0o600)
             with pending.open("rb") as stream:
                 os.fsync(stream.fileno())
             os.replace(pending, target)
@@ -287,7 +293,7 @@ def operate(conn, key, operation, device):
         shutil.rmtree(work)
     result = dict(status=status, fields=fields, version=version, warnings=warnings, file=path.name, sha256=checksum(path),
                   size=path.stat().st_size, timestamp=int(time.time()), integrity="crc_ok", delivery="local")
-    if device["mode"] in ("both", "telegram"):
+    if device["mode"] in ("both", "telegram") and path.suffix == ".age":
         try:
             send_archive(conn, device, result, path)
             result["delivery"] = "enviado"
@@ -301,7 +307,7 @@ def clean(conn, key, device):
     for row in conn.execute("SELECT result FROM jobs WHERE device=? AND operation='backup' AND result IS NOT NULL ORDER BY id DESC", (key,)):
         result = json.loads(row["result"])
         name = result.get("file", "")
-        if not re.fullmatch(r"mka-[0-9a-f]{32}\.zip\.age", name):
+        if not ARCHIVE_NAME.fullmatch(name):
             continue
         path = DATA / "archives" / name
         if not path.is_file() or result["delivery"] not in ("enviado", "local"):
@@ -316,14 +322,14 @@ def prune_history(conn):
     for job in conn.execute("SELECT id,result FROM jobs WHERE finished<?", (cutoff,)):
         result = json.loads(job["result"] or "{}")
         name = result.get("file", "")
-        if re.fullmatch(r"mka-[0-9a-f]{32}\.zip\.age", name) and (DATA / "archives" / name).exists():
+        if ARCHIVE_NAME.fullmatch(name) and (DATA / "archives" / name).exists():
             continue
         conn.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
     conn.execute("DELETE FROM audit WHERE ts<?", (cutoff,))
 
 
 def notify(conn, key, device, result):
-    if device["mode"] not in ("both", "telegram"):
+    if device["mode"] not in ("both", "telegram") or not (CONFIG / "recipients").is_file():
         return
     previous = conn.execute("SELECT condition,notified FROM notices WHERE device=?", (key,)).fetchone()
     delivery = result.get("delivery", "")
@@ -355,8 +361,6 @@ def notify(conn, key, device, result):
 
 def tick(conn, diagnostics_only=False):
     import fcntl
-    if not diagnostics_only and not (CONFIG / "recipients").is_file():
-        return
     with (DATA / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -420,8 +424,6 @@ def tick(conn, diagnostics_only=False):
 
 def api(conn, request):
     action = text(request.get("action"), 32, True)
-    if action in ("discover", "all", *OPS) and action != "connection" and not (CONFIG / "recipients").is_file():
-        raise ValueError("chave_de_recuperacao_pendente")
     key = text(request.get("id", ""), 32)
     row = conn.execute("SELECT * FROM devices WHERE id=?", (key,)).fetchone()
     actor = text(request.get("actor", "CLI"), 255, True)
@@ -486,12 +488,12 @@ def api(conn, request):
         timezone = timezone_file.read_text().strip() if timezone_file.is_file() else ""
         return dict(devices=devices, jobs=jobs, stats=stats, settings=get_settings(conn), version=VERSION,
                     timezone=timezone,
-                    next_backup=next_backup(rows, dt.datetime.now().astimezone()) if (CONFIG / "recipients").is_file() else None,
+                    next_backup=next_backup(rows, dt.datetime.now().astimezone()),
                     backup_counts=dict(generated=backup_status.get("gerado", 0) + unverified, failed=failed,
                                        partial=backup_status.get("parcial", 0), unverified=unverified),
                     heartbeat=int(heartbeat.stat().st_mtime) if heartbeat.exists() else 0,
                     disk_free=shutil.disk_usage(DATA).free,
-                    stored=sum(path.stat().st_size for path in (DATA / "archives").glob("mka-*.zip.age")),
+                    stored=sum(path.stat().st_size for path in (DATA / "archives").iterdir() if ARCHIVE_NAME.fullmatch(path.name)),
                     known_hosts=(CONFIG / "known_hosts").is_file(), recovery=(CONFIG / "recipients").is_file())
     conn.execute("BEGIN IMMEDIATE")
     job = None
@@ -575,8 +577,10 @@ def api(conn, request):
             info["enabled"] = not info["enabled"]
             conn.execute("UPDATE devices SET info=? WHERE id=?", (json.dumps(info), key))
         elif action in OPS:
-            if row["imported"] and action != "connection":
+            if row["imported"] and action not in ("connection", "preview"):
                 raise ValueError("migracao_pendente")
+            if action == "preview" and not row["imported"]:
+                raise ValueError("equipamento_fora_de_quarentena")
             job = queue(conn, key, action, "manual")
         else:
             raise ValueError("acao_invalida")

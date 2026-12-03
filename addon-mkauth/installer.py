@@ -208,7 +208,7 @@ def install(args):
             raise ValueError("Dependência ausente: " + cmd)
     python_path = Path(sys.executable).resolve()
     age_bin = args.age_bin or shutil.which("age")
-    if not age_bin and not args.panel_only:
+    if not age_bin and (args.recipients or (CONF / "recipients").is_file()):
         raise ValueError("Dependência ausente: age")
     if age_bin:
         age_bin = Path(age_bin).resolve()
@@ -236,7 +236,7 @@ def install(args):
     if args.panel_only:
         if receipt.exists() or CRON.exists() or args.recipients or args.recovery_confirmed:
             raise ValueError("Instalação de painel exige um addon sem agendamento e sem destinatário.")
-    else:
+    elif args.recipients or args.recovery_confirmed:
         if not args.recovery_confirmed or not args.recipients:
             raise ValueError("Informe --recipients e --recovery-confirmed após testar a chave de recuperação offline.")
         recipients = args.recipients.read_bytes()

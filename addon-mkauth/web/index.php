@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit('{"ok":false,"error":"sessao_expirada"}');
     }
     $action = $input['action'] ?? '';
-    $actions = ['status','save','toggle','remove','settings','reveal','connection','connection_status','ssh_key_inspect','ssh_key_replace','backup','telegram_test','send','verify','all','reorganize','discover'];
+    $actions = ['status','save','toggle','remove','settings','reveal','connection','connection_status','ssh_key_inspect','ssh_key_replace','backup','preview','telegram_test','send','verify','all','reorganize','discover'];
     if (!in_array($action, $actions, true)) {
         http_response_code(400);
         exit('{"ok":false,"error":"acao_invalida"}');
@@ -193,6 +193,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=batch-readiness" defer></script>
+<script src="app.js?v=local-backups" defer></script>
 </body>
 </html>

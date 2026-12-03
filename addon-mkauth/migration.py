@@ -198,7 +198,7 @@ def activate(conn, root, keys):
         if not preview or (last_edit and preview["created"] <= last_edit) or result.get("status") not in ("gerado", "credenciais_nao_verificadas"):
             raise ValueError("É necessário um backup local de validação após a última edição.")
         name = result.get("file", "")
-        if not re.fullmatch(r"mka-[0-9a-f]{32}\.zip\.age", name):
+        if not service.ARCHIVE_NAME.fullmatch(name):
             raise ValueError("Arquivo de validação inválido.")
         archive = service.DATA / "archives" / name
         if not archive.is_file() or service.checksum(archive) != result.get("sha256"):

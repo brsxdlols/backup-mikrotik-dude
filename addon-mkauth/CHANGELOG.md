@@ -2,6 +2,7 @@
 
 ## 0.1.0-rc.1
 
+- Backups locais em ZIP sem chave age, validação local de equipamentos em migração pelo painel e manutenção da permissão nativa Geral → Backup.
 - Executar todos mostra os pré-requisitos pendentes e informa quantos backups foram incluídos ou já estavam na fila.
 - Modal de teste SSH com progresso, resultado por execução e substituição de chave local mediante confirmação da impressão digital e senha do MK-AUTH.
 - Diagnóstico SSH disponível antes da ativação dos backups, com reaproveitamento de chaves de host previamente registradas para equipamentos legados compatíveis.

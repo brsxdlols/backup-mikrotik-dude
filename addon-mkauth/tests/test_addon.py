@@ -242,15 +242,12 @@ class OperationTests(Workspace):
             self.assertEqual(test["state"], "queued")
             self.assertEqual(conn.execute("SELECT host FROM host_pins").fetchone()["host"], "192.0.2.11")
 
-    def test_panel_without_recovery_only_executes_ssh_diagnostics(self):
+    def test_diagnostic_worker_only_executes_ssh(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())
         (self.root / "archives").mkdir()
         with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
             self.assertFalse(service.api(conn, {"action": "status"})["recovery"])
-            for action in ("backup", "send", "all", "discover", "telegram_test"):
-                with self.subTest(action=action), self.assertRaisesRegex(ValueError, "chave_de_recuperacao_pendente"):
-                    service.api(conn, {"action": action})
             self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
             device = service.normalize(dict(name="Teste", host="192.0.2.11", user="backup", kind="routeros"))
             key = "a" * 32
@@ -267,7 +264,8 @@ class OperationTests(Workspace):
 
     def test_notification_is_throttled_and_recovery_is_announced(self):
         device = dict(mode="both", name="Roteador sintético")
-        with patch.object(service, "DATA", self.root), contextlib.closing(service.db()) as conn:
+        self.file("recipients", "fixture")
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
             with patch("service.telegram_destination", return_value=("synthetic", "42")), patch("telegram.api") as send:
                 service.notify(conn, "a" * 32, device, {"status": "transferencia"})
                 service.notify(conn, "a" * 32, device, {"status": "transferencia"})
@@ -275,6 +273,20 @@ class OperationTests(Workspace):
                 self.assertEqual(send.call_count, 2)
                 self.assertIn("Falha", send.call_args_list[0].args[2]["text"])
                 self.assertIn("voltou", send.call_args_list[1].args[2]["text"])
+
+    def test_plain_zip_is_kept_local_even_for_telegram_destination(self):
+        archive = self.file("archives/mka-" + "c" * 32 + ".zip", b"synthetic ZIP")
+        (self.root / "staging").mkdir()
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            with patch.multiple(transport, connect=Mock(return_value=contextlib.nullcontext(object())),
+                                probe=Mock(return_value="7.12"), archive=Mock(return_value=(archive, "gerado", 0, []))):
+                with patch("service.send_archive") as send:
+                    result = service.operate(conn, "a" * 32, "backup", dict(key="", mode="telegram"))
+            send.assert_not_called()
+            self.assertEqual(result["delivery"], "local")
+            self.assertTrue(archive.is_file())
+            with self.assertRaisesRegex(transport.BackupError, "telegram_arquivo_sem_criptografia"):
+                service.send_archive(conn, {}, result, archive)
 
     def test_telegram_failure_preserves_age_file_and_records_status(self):
         archive = self.file("archives/mka-" + "a" * 32 + ".zip.age", b"mock encrypted payload")
