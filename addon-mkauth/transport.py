@@ -1,11 +1,14 @@
 """BRUNO FONTES – NETWORK CONSULTING."""
 import os
+import base64
+import hashlib
 import re
 import shutil
 import subprocess
 import time
 import uuid
 import zipfile
+import socket
 
 MIN_FREE = 128 * 1024**2
 ERROR = re.compile(rb"(?im)^\s*(?:#\s*error exporting|failure:|syntax error|bad command|expected end|not enough permissions|permission denied|input does not match|expected command|action timed out)")
@@ -17,14 +20,38 @@ class BackupError(Exception):
     pass
 
 
+def host_label(device):
+    return device["host"] if device["port"] == 22 else f'[{device["host"]}]:{device["port"]}'
+
+
+def observed_key(device):
+    import paramiko
+
+    try:
+        with socket.create_connection((device["host"], device["port"]), timeout=5) as connection:
+            with paramiko.Transport(connection) as session:
+                session.banner_timeout = 5
+                session.start_client(timeout=6)
+                key = session.get_remote_server_key()
+                digest = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+                return {"algorithm": key.get_name(), "fingerprint": "SHA256:" + digest, "public": key.get_base64()}
+    except (OSError, EOFError, paramiko.SSHException):
+        raise BackupError("ssh_chave_nao_obtida") from None
+
+
 def connect(device, known_hosts):
     import paramiko
 
     for attempt in range(3):
         client = paramiko.SSHClient()
         try:
-            client.load_host_keys(str(known_hosts))
-            host = device["host"] if device["port"] == 22 else f'[{device["host"]}]:{device["port"]}'
+            host = host_label(device)
+            if "host_pin" in device:
+                algorithm, public = device["host_pin"]
+                key = paramiko.PKey.from_type_string(algorithm, base64.b64decode(public, validate=True))
+                client.get_host_keys().add(host, algorithm, key)
+            else:
+                client.load_host_keys(str(known_hosts))
             if not client.get_host_keys().lookup(host):
                 client.close()
                 raise BackupError("chave_ssh_do_equipamento_pendente")
@@ -38,9 +65,15 @@ def connect(device, known_hosts):
             client.close()
             if attempt < 2:
                 time.sleep(2 ** attempt)
+        except paramiko.BadHostKeyException:
+            client.close()
+            raise BackupError("ssh_chave_alterada") from None
+        except paramiko.AuthenticationException:
+            client.close()
+            raise BackupError("ssh_autenticacao") from None
         except paramiko.SSHException:
             client.close()
-            raise BackupError("ssh_autenticacao_ou_chave") from None
+            raise BackupError("ssh_negociacao") from None
     raise BackupError("ssh_conexao")
 
 

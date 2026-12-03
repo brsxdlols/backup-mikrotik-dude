@@ -200,6 +200,28 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
+    def test_host_key_replacement_requires_matching_fingerprint_and_retests(self):
+        from cryptography.fernet import Fernet
+        self.file("credentials.key", Fernet.generate_key())
+        key = "a" * 32
+        fingerprint = "SHA256:" + "a" * 43
+        candidate = {"algorithm": "ssh-ed25519", "public": "synthetic", "fingerprint": fingerprint}
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            with conn:
+                service.save(conn, key, service.normalize(dict(name="Teste", host="192.0.2.11", user="backup",
+                                                               kind="routeros")), imported=True)
+            with patch.object(transport, "observed_key", return_value=candidate):
+                inspected = service.api(conn, {"action": "ssh_key_inspect", "id": key})
+                self.assertEqual(inspected, {"algorithm": "ssh-ed25519", "fingerprint": fingerprint})
+                with self.assertRaisesRegex(ValueError, "impressao_digital_divergente"), conn:
+                    service.api(conn, {"action": "ssh_key_replace", "id": key, "fingerprint": "SHA256:" + "b" * 43})
+                self.assertEqual(conn.execute("SELECT count(*) FROM host_pins").fetchone()[0], 0)
+                with conn:
+                    result = service.api(conn, {"action": "ssh_key_replace", "id": key, "fingerprint": fingerprint})
+            test = service.api(conn, {"action": "connection_status", "id": key, "job": result["job"]})
+            self.assertEqual(test["state"], "queued")
+            self.assertEqual(conn.execute("SELECT host FROM host_pins").fetchone()["host"], "192.0.2.11")
+
     def test_panel_without_recovery_only_executes_ssh_diagnostics(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())

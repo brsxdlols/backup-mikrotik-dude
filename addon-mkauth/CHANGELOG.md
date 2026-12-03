@@ -2,6 +2,7 @@
 
 ## 0.1.0-rc.1
 
+- Modal de teste SSH com progresso, resultado por execução e substituição de chave local mediante confirmação da impressão digital e senha do MK-AUTH.
 - Diagnóstico SSH disponível antes da ativação dos backups, com reaproveitamento de chaves de host previamente registradas para equipamentos legados compatíveis.
 - Importação automática em quarentena durante a instalação e exibição de destinos Telegram individuais no resumo.
 - Carregados os recursos nativos do MK-AUTH e substituída a chamada sudo do Apache por uma ponte autenticada em loopback executada pelo usuário dedicado.

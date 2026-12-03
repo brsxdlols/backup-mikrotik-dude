@@ -74,12 +74,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit('{"ok":false,"error":"sessao_expirada"}');
     }
     $action = $input['action'] ?? '';
-    $actions = ['status','save','toggle','remove','settings','reveal','connection','backup','telegram_test','send','verify','all','reorganize','discover'];
+    $actions = ['status','save','toggle','remove','settings','reveal','connection','connection_status','ssh_key_inspect','ssh_key_replace','backup','telegram_test','send','verify','all','reorganize','discover'];
     if (!in_array($action, $actions, true)) {
         http_response_code(400);
         exit('{"ok":false,"error":"acao_invalida"}');
     }
-    if ($action === 'reveal') {
+    if (in_array($action, ['reveal','ssh_key_replace'], true)) {
         $password = $input['native_password'] ?? null;
         if (!is_string($password) || strlen($password) > 500) {
             http_response_code(400);
@@ -164,6 +164,21 @@ function escapeBackup($value) {
 <div class="actions"><button>Salvar</button><button type="button" data-close class="secondary">Cancelar</button></div>
 </form>
 </dialog>
+<dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
+<h2 id="ssh-dialog-title">Teste SSH</h2>
+<p id="ssh-target"></p>
+<p id="ssh-result" role="status"></p>
+<progress id="ssh-progress" aria-label="Andamento do teste SSH"></progress>
+<button id="ssh-inspect" class="secondary" type="button" hidden>Ver chave apresentada</button>
+<form id="ssh-renew" autocomplete="off" hidden>
+<p>Confirme a impressão digital por um console confiável do equipamento. A substituição vale para os cadastros do addon com o mesmo endereço e porta.</p>
+<p><code id="ssh-fingerprint"></code></p>
+<label>Impressão digital conferida<input name="fingerprint" autocomplete="off" required></label>
+<label>Senha do MK-AUTH<input name="native_password" type="password" maxlength="500" autocomplete="off" required></label>
+<div class="actions"><button>Confirmar chave e testar novamente</button></div>
+</form>
+<div class="actions"><button id="ssh-close" type="button" data-close class="secondary">Fechar</button></div>
+</dialog>
 <dialog id="reveal-dialog">
 <h2>Visualizar credenciais</h2>
 <form id="reveal-form" autocomplete="off">
@@ -177,6 +192,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=credential-dialog" defer></script>
+<script src="app.js?v=ssh-modal" defer></script>
 </body>
 </html>

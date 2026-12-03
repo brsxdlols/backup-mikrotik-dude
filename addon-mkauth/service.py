@@ -44,6 +44,7 @@ def db():
       CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER, actor TEXT, operation TEXT, target TEXT);
       CREATE TABLE IF NOT EXISTS reveal_attempts(actor TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS notices(device TEXT PRIMARY KEY, condition TEXT NOT NULL, notified INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS host_pins(host TEXT PRIMARY KEY, algorithm TEXT NOT NULL, public TEXT NOT NULL);
     """)
     return conn
 
@@ -146,6 +147,8 @@ def slot(device, now):
 def queue(conn, key, operation, source):
     conn.execute("INSERT OR IGNORE INTO jobs(device,operation,source,created) VALUES(?,?,?,?)",
                  (key, operation, source, int(time.time())))
+    return conn.execute("""SELECT id FROM jobs WHERE device=? AND operation=?
+        AND state IN ('queued','running')""", (key, operation)).fetchone()["id"]
 
 
 def next_backup(rows, now):
@@ -247,6 +250,9 @@ def operate(conn, key, operation, device):
         return {"status": "ok", "integrity": "sha256_ok", "file": path.name}
     if device["key"]:
         device["key_path"] = str(CONFIG / "ssh" / device["key"])
+    pin = conn.execute("SELECT algorithm,public FROM host_pins WHERE host=?", (transport.host_label(device),)).fetchone() if "host" in device else None
+    if pin:
+        device["host_pin"] = tuple(pin)
     if operation == "backup" and shutil.disk_usage(DATA).free < transport.MIN_FREE:
         raise transport.BackupError("espaco")
     if operation == "backup":
@@ -419,6 +425,32 @@ def api(conn, request):
     key = text(request.get("id", ""), 32)
     row = conn.execute("SELECT * FROM devices WHERE id=?", (key,)).fetchone()
     actor = text(request.get("actor", "CLI"), 255, True)
+    if action == "connection_status":
+        job = integer(request.get("job"), 1, 2147483647)
+        result = conn.execute("SELECT state,result FROM jobs WHERE id=? AND device=? AND operation='connection'", (job, key)).fetchone()
+        if not result:
+            raise ValueError("teste_ssh_inexistente")
+        return {"state": result["state"], "result": json.loads(result["result"] or "{}")}
+    if action in ("ssh_key_inspect", "ssh_key_replace"):
+        if not row:
+            raise ValueError("equipamento_inexistente")
+        device = read(row)
+        fingerprint = text(request.get("fingerprint", ""), 80)
+        if action == "ssh_key_replace" and not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", fingerprint):
+            raise ValueError("impressao_digital_invalida")
+        candidate = transport.observed_key(device)
+        if action == "ssh_key_inspect":
+            return {field: candidate[field] for field in ("algorithm", "fingerprint")}
+        if not hmac.compare_digest(candidate["fingerprint"], fingerprint):
+            raise ValueError("impressao_digital_divergente")
+        conn.execute("BEGIN IMMEDIATE")
+        current = conn.execute("SELECT info FROM devices WHERE id=?", (key,)).fetchone()
+        host = transport.host_label(device)
+        if not current or transport.host_label(read(current)) != host:
+            raise ValueError("endereco_ssh_alterado")
+        conn.execute("INSERT OR REPLACE INTO host_pins VALUES(?,?,?)", (host, candidate["algorithm"], candidate["public"]))
+        conn.execute("INSERT INTO audit(ts,actor,operation,target) VALUES(?,?,?,?)", (int(time.time()), actor, action, key))
+        return {"fingerprint": fingerprint, "job": queue(conn, key, "connection", "manual")}
     if action == "discover":
         token = text(request.get("token", ""), 180) or get_settings(conn, True).get("token", "")
         if not re.fullmatch(TOKEN, token, re.ASCII):
@@ -462,6 +494,7 @@ def api(conn, request):
                     stored=sum(path.stat().st_size for path in (DATA / "archives").glob("mka-*.zip.age")),
                     known_hosts=(CONFIG / "known_hosts").is_file(), recovery=(CONFIG / "recipients").is_file())
     conn.execute("BEGIN IMMEDIATE")
+    job = None
     if action == "reveal_attempt":
         now = int(time.time())
         attempt = conn.execute("SELECT start,count FROM reveal_attempts WHERE actor=?", (actor,)).fetchone()
@@ -537,11 +570,11 @@ def api(conn, request):
         elif action in OPS:
             if row["imported"] and action != "connection":
                 raise ValueError("migracao_pendente")
-            queue(conn, key, action, "manual")
+            job = queue(conn, key, action, "manual")
         else:
             raise ValueError("acao_invalida")
     conn.execute("INSERT INTO audit(ts,actor,operation,target) VALUES(?,?,?,?)", (int(time.time()), actor, action, key))
-    return {"id": key}
+    return {"id": key, "job": job}
 
 
 def dispatch(payload):

@@ -16,6 +16,14 @@ const labels = {
   credenciais_nao_verificadas: "Credenciais não verificadas", crc_ok: "CRC verificado",
   sha256_ok: "SHA-256 verificado", enviado: "Enviado", local: "Local",
   ssh_autenticacao_ou_chave: "Autenticação ou chave SSH inválida",
+  ssh_autenticacao: "O equipamento rejeitou a autenticação. Confira usuário, senha ou identidade SSH.",
+  ssh_chave_alterada: "A chave apresentada pelo equipamento é diferente da chave já confiável.",
+  ssh_chave_nao_obtida: "Não foi possível ler a chave pública. Confira o endereço, a porta e o serviço SSH.",
+  ssh_negociacao: "A negociação SSH falhou. Confira as versões e os algoritmos habilitados no equipamento.",
+  impressao_digital_divergente: "A impressão confirmada diverge da chave que o equipamento apresentou.",
+  impressao_digital_invalida: "Informe a impressão digital completa, incluindo SHA256:.",
+  versao: "O SSH respondeu, mas o comando de identificação do RouterOS não retornou uma versão reconhecida.",
+  dude_incompativel: "SSH funcionando, mas o comando do The Dude falhou. Confira o pacote e as permissões.",
   ssh_conexao: "Falha de conexão SSH", transferencia: "Falha de transferência",
   telegram_api: "Falha na API do Telegram", geracao: "Falha de geração", integridade: "Falha de integridade",
   espaco: "Espaço insuficiente", senha_incorreta: "Senha incorreta.",
@@ -159,7 +167,7 @@ function render() {
     actions.className = "actions";
     const id = device.id;
     const queued = (name, operation) => button(name, () => run(operation, {id}, "Operação adicionada à fila."));
-    actions.append(button("Editar", () => edit(device)), queued("Testar SSH", "connection"),
+    actions.append(button("Editar", () => edit(device)), button("Testar SSH", () => testSsh(device)),
       button("Histórico", () => {find("#history-device").value = id; showHistory(); find("#history-device").focus();}),
       button("Credenciais", () => reveal(id)));
     if (!device.migration_pending) {
@@ -186,6 +194,110 @@ function render() {
   }).forEach(([key, value]) => diagnostics.append(node("dt", key), node("dd", value)));
   showHistory();
 }
+let sshGeneration = 0;
+let sshDevice;
+
+function sshProgress(message) {
+  find("#ssh-result").textContent = message;
+  find("#ssh-progress").hidden = false;
+  find("#ssh-close").textContent = "Fechar";
+}
+
+function sshFinish(message, canInspect = false) {
+  find("#ssh-result").textContent = message;
+  find("#ssh-progress").hidden = true;
+  find("#ssh-inspect").hidden = !canInspect;
+  find("#ssh-close").textContent = "Concluir";
+}
+
+function sshCurrent(generation) {
+  return sshGeneration === generation && find("#ssh-dialog").open;
+}
+
+async function watchSsh(id, job, generation) {
+  for (let attempt = 0; attempt < 120 && sshCurrent(generation); attempt += 1) {
+    const test = await api("connection_status", {id, job});
+    if (!sshCurrent(generation)) return;
+    if (test.state === "done" || test.state === "failed") {
+      const status = test.result.status;
+      const keys = ["chave_ssh_do_equipamento_pendente", "ssh_chave_alterada"];
+      if (test.state === "done") {
+        sshFinish("Conexão SSH aprovada." + (test.result.version ? " RouterOS " + test.result.version + "." : ""));
+      } else {
+        sshFinish(label(status), keys.includes(status));
+      }
+      await refresh().catch(() => {});
+      return;
+    }
+    sshProgress(test.state === "running" ? "Testando a conexão com o equipamento…" : "Teste na fila. Aguardando o agendador…");
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  if (sshCurrent(generation)) sshFinish("O teste ainda não terminou. Consulte o histórico para acompanhar o resultado.");
+}
+
+async function testSsh(device) {
+  sshDevice = device;
+  const generation = ++sshGeneration;
+  find("#ssh-target").textContent = device.name + " · " + device.host + " / " + device.port;
+  find("#ssh-inspect").hidden = true;
+  find("#ssh-renew").reset();
+  find("#ssh-renew").hidden = true;
+  find("#ssh-fingerprint").textContent = "";
+  sshProgress("Enfileirando o teste SSH…");
+  find("#ssh-dialog").showModal();
+  try {
+    const queued = await api("connection", {id: device.id});
+    await watchSsh(device.id, queued.job, generation);
+  } catch (error) {
+    if (sshCurrent(generation)) sshFinish(error.message);
+  }
+}
+
+find("#ssh-inspect").onclick = async () => {
+  const generation = sshGeneration;
+  find("#ssh-inspect").hidden = true;
+  sshProgress("Consultando a chave pública do equipamento…");
+  try {
+    const result = await api("ssh_key_inspect", {id: sshDevice.id});
+    if (!sshCurrent(generation)) return;
+    sshFinish("Confira a chave " + result.algorithm + " antes de confirmar.");
+    find("#ssh-fingerprint").textContent = result.fingerprint;
+    find("#ssh-renew").hidden = false;
+    find("#ssh-renew").elements.fingerprint.focus();
+  } catch (error) {
+    if (sshCurrent(generation)) sshFinish(error.message, true);
+  }
+};
+
+find("#ssh-renew").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const generation = sshGeneration;
+  const id = sshDevice.id;
+  const fingerprint = form.elements.fingerprint.value.trim();
+  const native_password = form.elements.native_password.value;
+  form.elements.native_password.value = "";
+  form.hidden = true;
+  sshProgress("Verificando a impressão digital e atualizando a chave…");
+  try {
+    const replaced = await api("ssh_key_replace", {id, fingerprint, native_password});
+    if (sshCurrent(generation)) {
+      form.reset();
+      await watchSsh(id, replaced.job, generation);
+    }
+  } catch (error) {
+    if (sshCurrent(generation)) {
+      sshFinish(error.message);
+      form.hidden = false;
+    }
+  }
+};
+
+find("#ssh-dialog").addEventListener("close", () => {
+  if (find("#ssh-dialog").open) return;
+  sshGeneration += 1;
+  find("#ssh-renew").reset();
+});
 async function refresh() {
   state = await api("status");
   render();
