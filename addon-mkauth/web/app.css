@@ -17,6 +17,7 @@
 #backup-rede input[type=checkbox]{width:auto}
 #backup-rede button{border:1px solid var(--blue);border-radius:6px;padding:7px 10px;font:600 14px system-ui;color:white;background:var(--blue);cursor:pointer}
 #backup-rede .secondary{background:#fff;color:var(--navy);border-color:#a8bbd2}
+#backup-rede button:disabled{opacity:.55;cursor:default}
 #backup-rede :focus-visible{outline:3px solid #e99d2b;outline-offset:2px}
 #backup-rede .scroll{overflow:auto}
 #backup-rede table{border-collapse:collapse;width:100%;text-align:left}

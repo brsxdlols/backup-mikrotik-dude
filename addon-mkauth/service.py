@@ -495,6 +495,7 @@ def api(conn, request):
                     known_hosts=(CONFIG / "known_hosts").is_file(), recovery=(CONFIG / "recipients").is_file())
     conn.execute("BEGIN IMMEDIATE")
     job = None
+    batch = {}
     if action == "reveal_attempt":
         now = int(time.time())
         attempt = conn.execute("SELECT start,count FROM reveal_attempts WHERE actor=?", (actor,)).fetchone()
@@ -540,9 +541,15 @@ def api(conn, request):
         conn.execute("INSERT INTO audit(ts,actor,operation,target) VALUES(?,?,?,?)", (int(time.time()), actor, action, key))
         return output
     elif action == "all":
-        for current in conn.execute("SELECT * FROM devices WHERE imported=0"):
-            if read(current)["enabled"]:
-                queue(conn, current["id"], "backup", "manual")
+        eligible = [current["id"] for current in conn.execute("SELECT * FROM devices WHERE imported=0")
+                    if read(current)["enabled"]]
+        if not eligible:
+            raise ValueError("nenhum_equipamento_ativo_para_backup")
+        before = conn.total_changes
+        for device_id in eligible:
+            queue(conn, device_id, "backup", "manual")
+        added = conn.total_changes - before
+        batch = {"added": added, "already_pending": len(eligible) - added}
     elif action == "reorganize":
         rows = list(conn.execute("SELECT * FROM devices WHERE imported=0 ORDER BY id"))
         if len(rows) > 1320:
@@ -574,7 +581,7 @@ def api(conn, request):
         else:
             raise ValueError("acao_invalida")
     conn.execute("INSERT INTO audit(ts,actor,operation,target) VALUES(?,?,?,?)", (int(time.time()), actor, action, key))
-    return {"id": key, "job": job}
+    return {"id": key, "job": job, **batch}
 
 
 def dispatch(payload):

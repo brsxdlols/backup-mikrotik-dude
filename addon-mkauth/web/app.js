@@ -28,6 +28,7 @@ const labels = {
   telegram_api: "Falha na API do Telegram", geracao: "Falha de geração", integridade: "Falha de integridade",
   espaco: "Espaço insuficiente", senha_incorreta: "Senha incorreta.",
   chave_de_recuperacao_pendente: "Cadastre a chave pública age para liberar os backups e os envios.",
+  nenhum_equipamento_ativo_para_backup: "Nenhum equipamento está ativo no novo agendador.",
   chave_ssh_do_equipamento_pendente: "Chave SSH do equipamento ainda não validada.",
   limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
 };
@@ -134,6 +135,21 @@ function render() {
   const archived = jobs.filter(job => job.result.file);
   const latest = archived[0];
   const active = devices.filter(device => device.enabled && !device.migration_pending);
+  const batchHelp = find("#backup-all-help");
+  let unavailable = "";
+  if (!state.recovery) {
+    unavailable = "Os backups do addon aguardam a chave pública de recuperação age.";
+    if (devices.some(device => device.migration_pending)) {
+      unavailable += " Os equipamentos importados também precisam concluir a migração.";
+    }
+  } else if (!active.length) {
+    unavailable = devices.some(device => device.migration_pending)
+      ? "Conclua a migração para liberar os backups em lote."
+      : "Ative pelo menos um equipamento para executar backups em lote.";
+  }
+  find("#backup-all").disabled = Boolean(unavailable);
+  batchHelp.textContent = unavailable;
+  batchHelp.hidden = !unavailable;
   const scheduler = !state.recovery ? "Aguardando chave de recuperação" :
     (Date.now() / 1000 - state.heartbeat < 180 ? "Ativo" : "Sem sinal recente");
   const individualDestinations = devices.filter(device => device.individual_telegram).length;
@@ -304,7 +320,21 @@ async function refresh() {
 }
 find("#refresh").onclick = () => refresh().catch(report);
 find("#new-device").onclick = () => edit();
-find("#backup-all").onclick = () => run("all", {}, "Backups adicionados à fila.");
+find("#backup-all").onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await api("all");
+    const messages = [];
+    if (result.added) messages.push(result.added === 1 ? "1 backup adicionado à fila." : result.added + " backups adicionados à fila.");
+    if (result.already_pending) messages.push(result.already_pending === 1 ? "1 backup já estava pendente." : result.already_pending + " backups já estavam pendentes.");
+    feedback.textContent = messages.join(" ");
+    await refresh();
+  } catch (error) {
+    report(error);
+    await refresh().catch(() => {});
+  }
+};
 find("#reorganize").onclick = () => {
   if (window.confirm("Reorganizar os horários dos equipamentos agendados a partir de 02:00?")) {
     run("reorganize", {}, "Horários reorganizados.");

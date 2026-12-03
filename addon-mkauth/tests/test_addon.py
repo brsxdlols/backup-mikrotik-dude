@@ -200,6 +200,26 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
+    def test_batch_reports_new_and_already_queued_and_skips_quarantine(self):
+        from cryptography.fernet import Fernet
+        self.file("credentials.key", Fernet.generate_key())
+        self.file("recipients", "fixture")
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            with self.assertRaisesRegex(ValueError, "nenhum_equipamento_ativo"), conn:
+                service.api(conn, {"action": "all"})
+            with conn:
+                for number, pending in ((1, False), (2, True)):
+                    device = service.normalize(dict(name="Teste", host=f"192.0.2.{number}", user="backup",
+                                                    kind="routeros", enabled=True))
+                    service.save(conn, str(number) * 32, device, imported=pending)
+            with conn:
+                first = service.api(conn, {"action": "all"})
+            with conn:
+                second = service.api(conn, {"action": "all"})
+            self.assertEqual((first["added"], first["already_pending"]), (1, 0))
+            self.assertEqual((second["added"], second["already_pending"]), (0, 1))
+            self.assertEqual([row["device"] for row in conn.execute("SELECT device FROM jobs")], ["1" * 32])
+
     def test_host_key_replacement_requires_matching_fingerprint_and_retests(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())

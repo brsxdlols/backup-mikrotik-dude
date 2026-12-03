@@ -115,7 +115,7 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=batch-readiness">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
@@ -125,7 +125,8 @@ function escapeBackup($value) {
 <section class="panel"><div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
 <div id="indicators" class="cards"></div></section>
 <section class="panel">
-<div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary">Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
+<div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary" aria-describedby="backup-all-help" disabled>Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
+<p id="backup-all-help">Carregando disponibilidade dos backups…</p>
 <div class="scroll"><table><thead><tr><th>Equipamento</th><th>Tipo</th><th>Endereço</th><th>Agendamento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
 </section>
 <section class="panel"><h2>Integração Telegram</h2>
@@ -192,6 +193,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=ssh-modal" defer></script>
+<script src="app.js?v=batch-readiness" defer></script>
 </body>
 </html>
