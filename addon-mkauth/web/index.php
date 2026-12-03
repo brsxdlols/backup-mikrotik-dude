@@ -1,0 +1,156 @@
+<?php
+// BRUNO FONTES – NETWORK CONSULTING
+ob_start();
+ini_set('display_errors', '0');
+require_once __DIR__.'/addons.class.php';
+require_once '/opt/mk-auth/include/conexao.php';
+
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+$user = $_SESSION['MKA_Usuario'] ?? ($_SESSION['MM_Usuario'] ?? '');
+if (!is_string($user) || $user === '') {
+    http_response_code(403);
+    exit('Sessão do MK-AUTH necessária.');
+}
+$query = $LOADMYSQL->prepare("SELECT a.sha FROM sis_acesso a WHERE a.login=? AND a.ativo='sim' AND EXISTS (SELECT 1 FROM sis_perm p WHERE p.usuario=a.login AND p.nome='perm_backup' AND p.permissao='sim') LIMIT 1");
+if (!$query || !$query->bind_param('s', $user) || !$query->execute()) {
+    http_response_code(503);
+    exit('Não foi possível validar a sessão.');
+}
+$query->bind_result($nativeHash);
+$allowed = $query->fetch();
+$query->close();
+if (!$allowed) {
+    http_response_code(403);
+    exit('Permissão de backup necessária.');
+}
+if (empty($_SESSION['backup_rede_csrf'])) {
+    $_SESSION['backup_rede_csrf'] = bin2hex(random_bytes(32));
+}
+$csrf = $_SESSION['backup_rede_csrf'];
+
+function callBackupService($request) {
+    $descriptors = [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']];
+    // Literal command, including for PHP 7.1. User input travels only over stdin.
+    $process = proc_open('/usr/bin/sudo -n -u mka-backup-rede /usr/local/bin/mka-backup-rede', $descriptors, $pipes);
+    if (!is_resource($process)) {
+        return ['ok'=>false, 'error'=>'servico_indisponivel'];
+    }
+    fwrite($pipes[0], json_encode($request));
+    fclose($pipes[0]);
+    $result = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($process);
+    $decoded = json_decode($result, true);
+    return is_array($decoded) ? $decoded : ['ok'=>false, 'error'=>'servico_indisponivel'];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    ob_clean();
+    header('Content-Type: application/json; charset=utf-8');
+    $input = json_decode(file_get_contents('php://input', false, null, 0, 32769), true);
+    if (!is_array($input) || !is_string($input['csrf'] ?? null) || !hash_equals($csrf, $input['csrf'])) {
+        http_response_code(403);
+        exit('{"ok":false,"error":"sessao_expirada"}');
+    }
+    $action = $input['action'] ?? '';
+    $actions = ['status','save','toggle','remove','settings','reveal','connection','backup','telegram_test','send','verify','all','reorganize','discover'];
+    if (!in_array($action, $actions, true)) {
+        http_response_code(400);
+        exit('{"ok":false,"error":"acao_invalida"}');
+    }
+    if ($action === 'reveal') {
+        $password = $input['native_password'] ?? null;
+        if (!is_string($password) || strlen($password) > 500) {
+            http_response_code(400);
+            exit('{"ok":false,"error":"senha_invalida"}');
+        }
+        $attempt = callBackupService(['action'=>'reveal_attempt','actor'=>$user]);
+        if (empty($attempt['ok'])) {
+            http_response_code(429);
+            exit(json_encode($attempt));
+        }
+        if (!is_string($nativeHash) || !password_verify(hash('sha256', $password), $nativeHash)) {
+            http_response_code(403);
+            exit('{"ok":false,"error":"senha_incorreta"}');
+        }
+    }
+    unset($input['native_password'], $input['csrf']);
+    $input['actor'] = $user;
+    session_write_close();
+    echo json_encode(callBackupService($input));
+    exit;
+}
+function escapeBackup($value) {
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+?>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="backup-csrf" content="<?= escapeBackup($csrf) ?>">
+<title>Backup MikroTik e The Dude</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<?php include '../../topo.php'; ?>
+<main id="backup-rede">
+<header class="banner"><h1>Backup MikroTik e The Dude</h1><p>Gerencie, automatize e acompanhe os backups dos equipamentos da sua rede.</p></header>
+<p id="feedback" role="status" aria-live="polite"></p>
+<section class="panel"><div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
+<div id="indicators" class="cards"></div></section>
+<section class="panel">
+<div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary">Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
+<div class="scroll"><table><thead><tr><th>Equipamento</th><th>Tipo</th><th>Endereço</th><th>Agendamento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
+</section>
+<section class="panel"><h2>Integração Telegram</h2>
+<form id="telegram">
+<div class="fields"><label>Token do bot<input name="token" type="password" maxlength="180" autocomplete="new-password"></label><label>Chat ID<input name="chat" maxlength="25"></label><label>Limite de armazenamento (MB)<input name="limit_mb" type="number" min="128" max="1048576"></label><label>Retenção do histórico (dias)<input name="history_days" type="number" min="1" max="3650"></label></div>
+<div class="actions"><button>Salvar integração</button><button id="discover" type="button" class="secondary">Buscar chats</button><button id="reveal-global" type="button" class="secondary">Visualizar token</button></div>
+<select id="chats" hidden aria-label="Chats encontrados"></select>
+</form>
+<details><summary>Como configurar o bot</summary><ol><li>Crie um bot em <a href="https://t.me/BotFather" rel="noreferrer">BotFather</a> com <code>/newbot</code>.</li><li>Adicione o bot ao destino e permita o envio de documentos.</li><li>Envie <code>/start</code> ao bot ou <code>/start@nome_do_bot</code> no grupo e busque os chats. Depois salve o destino e use a ação de teste em um equipamento.</li></ol></details>
+</section>
+<section class="panel"><h2>Histórico de operações</h2>
+<div class="fields"><label>Equipamento<select id="history-device"></select></label><label>Desde<input id="history-date" type="date"></label><label>Operação<select id="history-operation"></select></label><label>Status<select id="history-state"></select></label></div>
+<div class="scroll"><table><thead><tr><th>Data e hora</th><th>Equipamento</th><th>Operação</th><th>Origem</th><th>Versão</th><th>Arquivo</th><th>Tamanho</th><th>Duração</th><th>Integridade</th><th>Envio</th><th>Resultado</th></tr></thead><tbody id="history"></tbody></table></div>
+</section>
+<section class="panel"><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
+<dialog id="device-dialog">
+<form id="device-form">
+<h2>Equipamento</h2><input name="id" type="hidden">
+<div class="fields">
+<label>Nome<input name="name" maxlength="120" required></label>
+<label>Tipo<select name="kind"><option value="routeros">MikroTik RouterOS</option><option value="dude">The Dude</option></select></label>
+<label>IP ou hostname<input name="host" maxlength="253" required></label><label>Porta SSH<input type="number" name="port" value="22" min="1" max="65535" required></label>
+<label>Usuário SSH<input name="user" maxlength="120" required></label><label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"></label>
+<label>Arquivo de identidade SSH<input name="key" maxlength="80"></label><label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"></label>
+<label>Chat ID individual<input name="chat" maxlength="25"></label><label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
+<label>Periodicidade<select name="frequency"><option value="manual">Manual</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="interval">Intervalo</option></select></label>
+<label>Dia (1 a 7 na semana, 1 a 31 no mês)<input type="number" name="day" value="1" min="1" max="31" required></label>
+<label>Intervalo (minutos)<input type="number" name="interval" value="60" min="15" max="10080" required></label>
+<label>Armazenamento<select name="mode"><option value="local">Local</option><option value="telegram">Telegram</option><option value="both">Local e Telegram</option></select></label>
+<label>Quantidade para retenção<input type="number" name="count" value="10" min="1" max="500" required></label>
+<label>Dias de retenção<input type="number" name="days" value="30" min="1" max="3650" required></label>
+<label>Observações<textarea name="notes" maxlength="500"></textarea></label>
+<label class="checkbox"><input type="checkbox" name="enabled" checked> Ativo</label>
+</div>
+<p class="dialog-feedback" role="status"></p>
+<div class="actions"><button>Salvar</button><button type="button" data-close class="secondary">Cancelar</button></div>
+</form>
+</dialog>
+<dialog id="reveal-dialog">
+<form id="reveal-form"><h2>Visualizar credenciais</h2><p>Confirme a senha de <strong><?= escapeBackup($user) ?></strong> no MK-AUTH.</p>
+<label>Senha<input name="native_password" type="password" maxlength="500" required autocomplete="current-password"></label>
+<div id="secret-result"></div><p class="dialog-feedback" role="status"></p>
+<div class="actions"><button>Visualizar</button><button type="button" data-close class="secondary">Fechar</button></div></form>
+</dialog>
+</main>
+<?php include '../../baixo.php'; ?>
+<script src="../../menu.js.php"></script>
+<script src="app.js" defer></script>
+</body>
+</html>

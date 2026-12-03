@@ -1,0 +1,31 @@
+#backup-rede{--navy:#172d4c;--blue:#1d5c9a;--line:#d9e2ec;max-width:1240px;margin:24px auto;padding:0 16px;color:#182b45;font:15px/1.45 system-ui,sans-serif}
+#backup-rede *{box-sizing:border-box}
+#backup-rede .banner{background:var(--navy);color:#fff;padding:26px 30px;border-radius:12px}
+#backup-rede h1{font-size:clamp(23px,4vw,34px);margin:0}
+#backup-rede h2{font-size:20px;margin:0 0 12px}
+#backup-rede .banner p{margin:6px 0 0;color:#e8effb}
+#backup-rede .panel{padding:18px;background:white;border:1px solid var(--line);border-radius:11px;margin:14px 0}
+#backup-rede .toolbar,#backup-rede .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#backup-rede .toolbar{justify-content:space-between;margin-bottom:12px}
+#backup-rede .toolbar h2{margin:0}
+#backup-rede .cards,#backup-rede .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
+#backup-rede .metric{background:#eef4fb;border-radius:8px;padding:12px;display:grid;gap:3px}
+#backup-rede .metric strong{font-size:19px}
+#backup-rede label{display:grid;gap:3px;font-weight:600}
+#backup-rede input,#backup-rede select,#backup-rede textarea{font:inherit;min-width:0;width:100%;border:1px solid #9fadc1;background:#fff;padding:7px;border-radius:6px;color:inherit}
+#backup-rede .checkbox{display:flex;align-items:center}
+#backup-rede input[type=checkbox]{width:auto}
+#backup-rede button{border:1px solid var(--blue);border-radius:6px;padding:7px 10px;font:600 14px system-ui;color:white;background:var(--blue);cursor:pointer}
+#backup-rede .secondary{background:#fff;color:var(--navy);border-color:#a8bbd2}
+#backup-rede :focus-visible{outline:3px solid #e99d2b;outline-offset:2px}
+#backup-rede .scroll{overflow:auto}
+#backup-rede table{border-collapse:collapse;width:100%;text-align:left}
+#backup-rede th,#backup-rede td{padding:9px;border-bottom:1px solid var(--line);vertical-align:top}
+#backup-rede th{background:#eef4fb;white-space:nowrap}
+#backup-rede td{overflow-wrap:anywhere}
+#backup-rede form .actions,#backup-rede details{margin-top:12px}
+#backup-rede dialog{padding:20px;border:1px solid var(--line);border-radius:12px;width:min(730px,95vw);color:inherit}
+#backup-rede dialog::backdrop{background:#142747a6}
+#backup-rede dt{font-weight:600}
+#backup-rede dd{margin:0 0 8px}
+#backup-rede #feedback:empty{display:none}
