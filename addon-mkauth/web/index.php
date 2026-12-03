@@ -31,17 +31,36 @@ if (empty($_SESSION['backup_rede_csrf'])) {
 $csrf = $_SESSION['backup_rede_csrf'];
 
 function callBackupService($request) {
-    $descriptors = [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']];
-    // Literal command, including for PHP 7.1. User input travels only over stdin.
-    $process = proc_open('/usr/bin/sudo -n -u mka-backup-rede /usr/local/bin/mka-backup-rede', $descriptors, $pipes);
-    if (!is_resource($process)) {
+    $key = @include __DIR__.'/bridge-key.php';
+    $payload = json_encode($request);
+    if (!is_string($key) || strlen($key) !== 64 || !is_string($payload) || strlen($payload) > 32768) {
         return ['ok'=>false, 'error'=>'servico_indisponivel'];
     }
-    fwrite($pipes[0], json_encode($request));
-    fclose($pipes[0]);
-    $result = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    proc_close($process);
+    $connection = @stream_socket_client('tcp://127.0.0.1:37641', $errno, $error, 3);
+    if (!is_resource($connection)) {
+        return ['ok'=>false, 'error'=>'servico_indisponivel'];
+    }
+    stream_set_timeout($connection, 4);
+    $nonce = bin2hex(random_bytes(32));
+    fwrite($connection, $nonce."\n");
+    $proof = fgets($connection, 66);
+    if (!is_string($proof) || !hash_equals(hash_hmac('sha256', $nonce, $key)."\n", $proof)) {
+        fclose($connection);
+        return ['ok'=>false, 'error'=>'servico_indisponivel'];
+    }
+    stream_set_timeout($connection, 55);
+    $wire = $key."\n".$payload."\n";
+    $sent = 0;
+    while ($sent < strlen($wire)) {
+        $count = fwrite($connection, substr($wire, $sent));
+        if (!$count) {
+            fclose($connection);
+            return ['ok'=>false, 'error'=>'servico_indisponivel'];
+        }
+        $sent += $count;
+    }
+    $result = fgets($connection, 4194304);
+    fclose($connection);
     $decoded = json_decode($result, true);
     return is_array($decoded) ? $decoded : ['ok'=>false, 'error'=>'servico_indisponivel'];
 }
@@ -87,12 +106,15 @@ function escapeBackup($value) {
 }
 ?>
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="has-navbar-fixed-top">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="backup-csrf" content="<?= escapeBackup($csrf) ?>">
 <title>Backup MikroTik e The Dude</title>
+<link rel="stylesheet" href="../../estilos/mk-auth.css">
+<script src="../../scripts/jquery.js"></script>
+<script src="../../scripts/mk-auth.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>

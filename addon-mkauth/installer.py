@@ -2,16 +2,20 @@
 """BRUNO FONTES – NETWORK CONSULTING."""
 import argparse
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import shlex
+import secrets
+import socket
 import signal
 import stat
 import subprocess
 import tempfile
+import time
 import sys
 
 NAME = "mka-backup-rede"
@@ -24,6 +28,7 @@ WEB = ADMIN / "addons/backup_mikrotik_dude"
 MENU = ADMIN / "addons/addon.js"
 BIN = Path("/usr/local/bin") / NAME
 CRON = Path("/etc/cron.d") / NAME
+BRIDGE_CRON = Path("/etc/cron.d") / (NAME + "-web")
 SUDO = Path("/etc/sudoers.d") / NAME
 SNAPSHOTS = Path("/var/backups") / NAME
 BEGIN = "// BACKUP MIKROTIK E THE DUDE INICIO"
@@ -237,34 +242,57 @@ def install(args):
         raise ValueError("Destinatário existente diverge. Preserve a recuperação dos arquivos anteriores.")
     if recipients and not receipt.exists():
         atomic(receipt, recipients, 0o640, 0, worker.pw_gid)
-    sudo = f'{web_user.pw_name} ALL=({NAME}) NOPASSWD: {BIN} ""\n'.encode()
-    with tempfile.NamedTemporaryFile() as policy:
-        policy.write(sudo)
-        policy.flush()
-        run("visudo", "-c", "-f", policy.name)
+    bridge_key = CONF / "bridge.key"
+    if not bridge_key.exists():
+        atomic(bridge_key, secrets.token_hex(32).encode() + b"\n", 0o640, 0, worker.pw_gid)
+    secret = bridge_key.read_bytes().strip()
+    if not re.fullmatch(rb"[a-f0-9]{64}", secret):
+        raise ValueError("Chave da ponte local inválida.")
+    atomic(WEB / "bridge-key.php", b"<?php return '" + secret + b"';\n", 0o640, 0, web_user.pw_gid)
     wrapper = ('#!/bin/sh\numask 077\nexport PATH=/usr/bin:/bin\n'
                + ('export MKA_REDE_AGE=' + shlex.quote(str(age_bin)) + '\n' if age_bin else '')
                + 'exec ' + shlex.quote(str(python_path)) + ' -I /usr/local/lib/mka-backup-rede/entry.py "$@"\n').encode()
     entry = b'import sys\nsys.path.insert(0,"/usr/local/lib/mka-backup-rede")\nimport service\nservice.main()\n'
     files = [(LIB / name, (SRC / name).read_bytes(), 0o644) for name in ("service.py", "transport.py", "telegram.py", "migration.py")]
     files += [(WEB / name, (SRC / "web" / name).read_bytes(), 0o644) for name in ("index.php", "app.js", "app.css")]
-    files += [(LIB / "entry.py", entry, 0o644), (BIN, wrapper, 0o755), (SUDO, sudo, 0o440),
-              (WEB / "addons.class.php", b"<?php require_once '/opt/mk-auth/include/addons.inc.hhvm';\n", 0o644),
-              (MENU, plan_menu(MENU.read_bytes().decode("utf-8")).encode(), stat.S_IMODE(MENU.stat().st_mode))]
+    native_wrapper = WEB / "addons.class.php"
+    if native_wrapper.is_symlink():
+        if native_wrapper.resolve() != Path("/opt/mk-auth/include/addons.inc.hhvm").resolve():
+            raise ValueError("Destino inesperado do link de autenticação: " + str(native_wrapper.resolve()))
+    else:
+        files.append((native_wrapper, b"<?php require_once '/opt/mk-auth/include/addons.inc.hhvm';\n", 0o644))
+    files += [(LIB / "entry.py", entry, 0o644), (BIN, wrapper, 0o755),
+              (MENU, plan_menu(MENU.read_bytes().decode("utf-8")).encode(), stat.S_IMODE(MENU.stat().st_mode)),
+              (BRIDGE_CRON, (f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} bridge >/dev/null 2>&1\n").encode(), 0o644)]
+    if SUDO.is_file():
+        files.append((SUDO, b"# A ponte local do painel funciona sem sudo.\n", 0o440))
     if not args.panel_only:
         files.append((CRON, (f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} tick >/dev/null 2>&1\n").encode(), 0o644))
     def verify():
-        run("visudo", "-c", "-f", SUDO)
         run(php, "-l", WEB / "index.php")
-        result = subprocess.run(["runuser", "-u", args.web_user, "--", "sudo", "-n", "-u", NAME, str(BIN)],
-                                input=b'{"action":"status"}', stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, timeout=15)
-        if result.returncode and not result.stdout:
-            if result.stderr.startswith((b"sudo:", b"runuser:")):
-                print(result.stderr.decode(errors="replace").splitlines()[0], file=sys.stderr)
-            raise ValueError("A ponte sudo do painel falhou.")
-        if json.loads(result.stdout).get("ok") is not True:
-            raise ValueError("Integração com o worker indisponível.")
+        run("runuser", "-u", NAME, "--", BIN, "bridge-stop")
+        time.sleep(0.25)
+        process = subprocess.Popen(["runuser", "-u", NAME, "--", str(BIN), "bridge"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(25):
+            time.sleep(0.2)
+            try:
+                with socket.create_connection(("127.0.0.1", 37641), timeout=1) as connection, connection.makefile("rb") as response:
+                    nonce = secrets.token_hex(32).encode()
+                    connection.sendall(nonce + b"\n")
+                    expected = hmac.new(secret, nonce, hashlib.sha256).hexdigest().encode() + b"\n"
+                    if not hmac.compare_digest(response.readline(66), expected):
+                        raise ValueError("A ponte local apresentou uma identidade diferente.")
+                    connection.sendall(secret + b'\n{"action":"status"}\n')
+                    if json.loads(response.readline(4 * 1024**2)).get("ok") is True:
+                        return
+                    break
+            except (ConnectionRefusedError, TimeoutError):
+                if process.poll() not in (None, 0):
+                    break
+        run("runuser", "-u", NAME, "--", BIN, "bridge-stop")
+        raise ValueError("Integração com a ponte local indisponível.")
     snapshot = apply(files, verify)
     print("Snapshot de rollback:", snapshot)
     print("Inventário concluído. A importação em quarentena exige --stage na CLI do migrador.")

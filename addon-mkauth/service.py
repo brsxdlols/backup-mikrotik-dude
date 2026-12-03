@@ -2,12 +2,14 @@
 """BRUNO FONTES – NETWORK CONSULTING."""
 import datetime as dt
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socketserver
 import sqlite3
 import sys
 import time
@@ -22,6 +24,7 @@ CONFIG = Path("/etc/mka-backup-rede")
 SECRET = ("password", "token")
 OPS = ("backup", "connection", "verify", "send", "telegram_test")
 VERSION = "0.1.0-rc.1"
+BRIDGE_PORT = 37641
 TOKEN = r"\d{5,20}:[A-Za-z0-9_-]{20,150}"
 HOST = r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?"
 
@@ -534,9 +537,79 @@ def api(conn, request):
     return {"id": key}
 
 
+def dispatch(payload):
+    try:
+        with db() as conn:
+            return dict(ok=True, **api(conn, json.loads(payload)))
+    except (KeyError, TypeError, ValueError, sqlite3.Error, OSError, transport.BackupError) as exc:
+        message = str(exc)
+        if not re.fullmatch("[a-z_]{3,65}", message):
+            message = "erro_interno"
+        return dict(ok=False, error=message)
+
+
+def bridge():
+    import fcntl
+
+    class Request(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(4)
+            try:
+                nonce = self.rfile.readline(66).rstrip(b"\n")
+                if not re.fullmatch(rb"[a-f0-9]{64}", nonce):
+                    return
+                proof = hmac.new(secret, nonce, hashlib.sha256).hexdigest().encode()
+                self.wfile.write(proof + b"\n")
+                key = self.rfile.readline(66).rstrip(b"\n")
+                if not hmac.compare_digest(key, secret):
+                    return
+                payload = self.rfile.readline(32770)
+                if len(payload) > 32769 or not payload.endswith(b"\n"):
+                    return
+                self.wfile.write(json.dumps(dispatch(payload)).encode() + b"\n")
+            except OSError:
+                return
+
+    class Server(socketserver.TCPServer):
+        allow_reuse_address = True
+
+    with (DATA / "bridge.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        secret = (CONFIG / "bridge.key").read_bytes().strip()
+        if not re.fullmatch(rb"[a-f0-9]{64}", secret):
+            raise ValueError("chave_da_ponte_invalida")
+        with Server(("127.0.0.1", BRIDGE_PORT), Request) as server:
+            pid = DATA / "bridge.pid"
+            pid.write_text(str(os.getpid()))
+            server.serve_forever()
+
+
+def stop_bridge():
+    import signal
+    file = DATA / "bridge.pid"
+    if not file.is_file():
+        return
+    pid = int(file.read_text())
+    command = Path(f"/proc/{pid}/cmdline")
+    if command.is_file() and command.read_bytes().split(b"\0")[-3:-1] == [
+        b"/usr/local/lib/mka-backup-rede/entry.py", b"bridge"
+    ]:
+        os.kill(pid, signal.SIGTERM)
+    file.unlink()
+
+
 def main():
     os.umask(0o077)
     try:
+        if sys.argv[1:] == ["bridge"]:
+            bridge()
+            return
+        if sys.argv[1:] == ["bridge-stop"]:
+            stop_bridge()
+            return
         with db() as conn:
             if sys.argv[1:] == ["tick"]:
                 tick(conn)

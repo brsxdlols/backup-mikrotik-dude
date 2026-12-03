@@ -29,7 +29,7 @@ Backup MikroTik e The Dude — 0.1.0-rc.1 — 03/12/2026
 | Rollback do instalador | Arquivo anterior restaurado e arquivo novo removido com falha injetada. A escrita atômica POSIX foi simulada no teste Windows |
 | PHP 7.1.33 e 8.0.30 | Sintaxe da página validada com ambos os binários |
 | JavaScript | Sintaxe validada com Node.js |
-| Devuan 3 da Paulo Telecom | Runtime privado e painel instalados. Ponte sudo validada, atalho confirmado em Provedor após Backup Telegram e cron do addon suspenso |
+| Devuan 3 da Paulo Telecom | Runtime privado e painel instalados. Consulta de status validada por HTTPS no Apache sob AppArmor em modo enforce, atalho confirmado em Provedor e agendamentos de backup do addon suspensos |
 
 ## Pendências para aprovação
 
