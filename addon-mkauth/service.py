@@ -347,9 +347,9 @@ def notify(conn, key, device, result):
             return
 
 
-def tick(conn):
+def tick(conn, diagnostics_only=False):
     import fcntl
-    if not (CONFIG / "recipients").is_file():
+    if not diagnostics_only and not (CONFIG / "recipients").is_file():
         return
     with (DATA / "worker.lock").open("a") as lock:
         try:
@@ -358,7 +358,7 @@ def tick(conn):
             return
         (DATA / "heartbeat").touch()
         marker = DATA / "history-prune"
-        if not marker.exists() or time.time() - marker.stat().st_mtime > 86400:
+        if not diagnostics_only and (not marker.exists() or time.time() - marker.stat().st_mtime > 86400):
             for current in conn.execute("SELECT * FROM devices WHERE imported=0"):
                 clean(conn, current["id"], read(current))
             for work in (DATA / "staging").iterdir():
@@ -370,16 +370,18 @@ def tick(conn):
             prune_history(conn)
             conn.commit()
             marker.touch()
-        conn.execute("UPDATE jobs SET state='failed',finished=?,result=? WHERE state='running'",
+        scope = " AND operation='connection'" if diagnostics_only else ""
+        conn.execute("UPDATE jobs SET state='failed',finished=?,result=? WHERE state='running'" + scope,
                      (int(time.time()), '{"status":"interrompido"}'))
-        for row in conn.execute("SELECT * FROM devices"):
-            device = read(row)
-            when = slot(device, dt.datetime.now().astimezone())
-            if when and row["last_slot"] != when and not row["imported"]:
-                queue(conn, row["id"], "backup", "automatico")
-                conn.execute("UPDATE devices SET last_slot=? WHERE id=?", (when, row["id"]))
+        if not diagnostics_only:
+            for row in conn.execute("SELECT * FROM devices"):
+                device = read(row)
+                when = slot(device, dt.datetime.now().astimezone())
+                if when and row["last_slot"] != when and not row["imported"]:
+                    queue(conn, row["id"], "backup", "automatico")
+                    conn.execute("UPDATE devices SET last_slot=? WHERE id=?", (when, row["id"]))
         conn.commit()
-        row = conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
+        row = conn.execute("SELECT * FROM jobs WHERE state='queued'" + scope + " ORDER BY id LIMIT 1").fetchone()
         if not row:
             return
         start = time.time()
@@ -412,7 +414,7 @@ def tick(conn):
 
 def api(conn, request):
     action = text(request.get("action"), 32, True)
-    if action in ("discover", "all", *OPS) and not (CONFIG / "recipients").is_file():
+    if action in ("discover", "all", *OPS) and action != "connection" and not (CONFIG / "recipients").is_file():
         raise ValueError("chave_de_recuperacao_pendente")
     key = text(request.get("id", ""), 32)
     row = conn.execute("SELECT * FROM devices WHERE id=?", (key,)).fetchone()
@@ -616,8 +618,8 @@ def main():
             stop_bridge()
             return
         with db() as conn:
-            if sys.argv[1:] == ["tick"]:
-                tick(conn)
+            if sys.argv[1:] in (["tick"], ["diagnose"]):
+                tick(conn, diagnostics_only=sys.argv[1] == "diagnose")
                 return
             if sys.argv[1:]:
                 raise ValueError("argumento_invalido")

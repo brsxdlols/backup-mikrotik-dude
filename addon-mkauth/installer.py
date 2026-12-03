@@ -167,6 +167,32 @@ def php_runtime(requested):
     raise ValueError("PHP CLI >= 7.1 com mysqli não localizado.")
 
 
+def import_host_keys(devices, target, gid):
+    from paramiko import HostKeys
+
+    source = Path("/root/.ssh/known_hosts")
+    if not source.is_file() or source.is_symlink() or source.stat().st_uid != 0 or source.stat().st_mode & 0o022:
+        return 0
+    legacy = HostKeys(str(source))
+    installed = HostKeys(str(target))
+    entries = []
+    seen = set()
+    for device in devices:
+        host, port = device["host"], device["port"]
+        name = host if port == 22 else f"[{host}]:{port}"
+        if name in seen or installed.lookup(name):
+            continue
+        match = legacy.lookup(name)
+        if match:
+            entries.extend(f"{name} {key.get_name()} {key.get_base64()}" for key in match.values())
+            seen.add(name)
+    if entries:
+        content = target.read_bytes().rstrip(b"\r\n")
+        separator = b"\n" if content else b""
+        atomic(target, content + separator + ("\n".join(entries) + "\n").encode(), 0o640, 0, gid)
+    return len(seen)
+
+
 def install(args):
     import grp
     import pwd
@@ -240,6 +266,12 @@ def install(args):
     Fernet(config.read_bytes().strip())
     if not (CONF / "known_hosts").exists():
         atomic(CONF / "known_hosts", b"", 0o640, 0, worker.pw_gid)
+    try:
+        inherited = import_host_keys(devices.values(), CONF / "known_hosts", worker.pw_gid)
+    except (OSError, ValueError, paramiko.SSHException):
+        inherited = 0
+        print("Não foi possível aproveitar chaves SSH locais. Use o cadastro manual.")
+    print("Chaves SSH previamente registradas aproveitadas:", inherited)
     if recipients and receipt.exists() and receipt.read_bytes() != recipients:
         raise ValueError("Destinatário existente diverge. Preserve a recuperação dos arquivos anteriores.")
     if recipients and not receipt.exists():
@@ -263,9 +295,12 @@ def install(args):
             raise ValueError("Destino inesperado do link de autenticação: " + str(native_wrapper.resolve()))
     else:
         files.append((native_wrapper, b"<?php require_once '/opt/mk-auth/include/addons.inc.hhvm';\n", 0o644))
+    bridge_schedule = f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} bridge >/dev/null 2>&1\n"
+    if args.panel_only:
+        bridge_schedule += f"* * * * * {NAME} {BIN} diagnose >/dev/null 2>&1\n"
     files += [(LIB / "entry.py", entry, 0o644), (BIN, wrapper, 0o755),
               (MENU, plan_menu(MENU.read_bytes().decode("utf-8")).encode(), stat.S_IMODE(MENU.stat().st_mode)),
-              (BRIDGE_CRON, (f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} bridge >/dev/null 2>&1\n").encode(), 0o644)]
+              (BRIDGE_CRON, bridge_schedule.encode(), 0o644)]
     if SUDO.is_file():
         files.append((SUDO, b"# A ponte local do painel funciona sem sudo.\n", 0o440))
     if not args.panel_only:

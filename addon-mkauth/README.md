@@ -15,7 +15,7 @@ Requisitos: Linux com Python 3.8+, Cryptography, Paramiko 3.2+, SQLite com funç
 
 **atualizar.sh** usa o mesmo instalador. Faça um snapshot da réplica ou uma cópia SQLite consistente antes de atualizar. A URL universal atualmente publicada continua servindo o instalador original. O script deste pacote pode rodar localmente ou receber **--release URL SHA256** para um tar.gz revisado com raiz **backup-mikrotik-dude**. A continuidade da URL publicada com o addon web requer publicação posterior à homologação.
 
-Em hosts antigos, prepare Python e age em um diretório próprio administrado por root. Execute o instalador com esse Python e use **--age-bin /caminho/age**. Use **--panel-only** para instalar e validar o painel e o atalho enquanto a chave de recuperação ainda está pendente. O modo instala a ponte administrativa e deixa as operações externas e o cron do addon suspensos. Para ativar, execute o instalador com o mesmo Python, o binário age e os argumentos de destinatário e confirmação de recuperação, omitindo **--panel-only**.
+Em hosts antigos, prepare Python e age em um diretório próprio administrado por root. Execute o instalador com esse Python e use **--age-bin /caminho/age**. **--panel-only** disponibiliza o painel, o atalho e o diagnóstico SSH com chaves de host conhecidas, com os backups e envios suspensos. O instalador pode reaproveitar entradas já registradas em **/root/.ssh/known_hosts** para equipamentos legados importados. Para ativar os backups, execute com o mesmo Python, o binário age e os argumentos de destinatário e confirmação de recuperação, omitindo **--panel-only**.
 
 ## Migração acompanhada
 

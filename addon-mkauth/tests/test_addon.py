@@ -200,14 +200,28 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
-    def test_panel_without_recovery_cannot_queue_or_discover(self):
+    def test_panel_without_recovery_only_executes_ssh_diagnostics(self):
+        from cryptography.fernet import Fernet
+        self.file("credentials.key", Fernet.generate_key())
         (self.root / "archives").mkdir()
         with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
             self.assertFalse(service.api(conn, {"action": "status"})["recovery"])
-            for action in ("backup", "connection", "send", "all", "discover", "telegram_test"):
+            for action in ("backup", "send", "all", "discover", "telegram_test"):
                 with self.subTest(action=action), self.assertRaisesRegex(ValueError, "chave_de_recuperacao_pendente"):
                     service.api(conn, {"action": action})
             self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+            device = service.normalize(dict(name="Teste", host="192.0.2.11", user="backup", kind="routeros"))
+            key = "a" * 32
+            with conn:
+                service.save(conn, key, device, imported=True)
+                service.queue(conn, key, "backup", "manual")
+            with conn:
+                service.api(conn, {"action": "connection", "id": key})
+            lock = Mock(LOCK_EX=1, LOCK_NB=2)
+            with patch.dict(sys.modules, {"fcntl": lock}), patch("service.operate", return_value={"status": "ok"}) as execute:
+                service.tick(conn, diagnostics_only=True)
+            self.assertEqual(execute.call_args.args[2], "connection")
+            self.assertEqual(dict(conn.execute("SELECT operation,state FROM jobs")), {"backup": "queued", "connection": "done"})
 
     def test_notification_is_throttled_and_recovery_is_announced(self):
         device = dict(mode="both", name="Roteador sintético")

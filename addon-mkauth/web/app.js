@@ -4,6 +4,7 @@ const find = (selector) => page.querySelector(selector);
 const feedback = find("#feedback");
 let state;
 let revealId = "";
+let revealGeneration = 0;
 
 const labels = {
   backup: "Backup", connection: "Conexão SSH", send: "Envio manual", verify: "Verificação",
@@ -18,7 +19,8 @@ const labels = {
   ssh_conexao: "Falha de conexão SSH", transferencia: "Falha de transferência",
   telegram_api: "Falha na API do Telegram", geracao: "Falha de geração", integridade: "Falha de integridade",
   espaco: "Espaço insuficiente", senha_incorreta: "Senha incorreta.",
-  chave_de_recuperacao_pendente: "Cadastre a chave pública age para liberar o worker e as operações externas.",
+  chave_de_recuperacao_pendente: "Cadastre a chave pública age para liberar os backups e os envios.",
+  chave_ssh_do_equipamento_pendente: "Chave SSH do equipamento ainda não validada.",
   limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
 };
 const label = (value) => labels[value] || (value ? String(value).replaceAll("_", " ") : "—");
@@ -98,9 +100,13 @@ function edit(device) {
 }
 function reveal(id) {
   revealId = id;
-  find("#reveal-form").reset();
+  revealGeneration += 1;
+  const form = find("#reveal-form");
+  form.reset();
+  form.hidden = false;
+  form.querySelector("button").disabled = false;
   find("#secret-result").replaceChildren();
-  find("#reveal-form .dialog-feedback").textContent = "";
+  find("#reveal-dialog .dialog-feedback").textContent = "";
   find("#reveal-dialog").showModal();
 }
 async function run(action, data, message) {
@@ -229,29 +235,40 @@ find("#reveal-form").onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const resultArea = find("#secret-result");
-  const output = form.querySelector(".dialog-feedback");
+  const output = find("#reveal-dialog .dialog-feedback");
+  const submit = form.querySelector("button");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const generation = revealGeneration;
+  const password = form.elements.native_password.value;
+  form.elements.native_password.value = "";
   resultArea.replaceChildren();
   output.textContent = "";
   try {
-    const result = await api("reveal", {id: revealId, native_password: form.elements.native_password.value});
-    if (!find("#reveal-dialog").open) return;
+    const result = await api("reveal", {id: revealId, native_password: password});
+    if (generation !== revealGeneration || !find("#reveal-dialog").open) return;
+    form.hidden = true;
     const secrets = [["Senha SSH", result.password], ["Token Telegram", result.token]];
     for (const [name, value] of secrets) if (value) {
-      const row = node("label", name);
-      const field = node("input", "");
-      field.readOnly = true;
-      field.value = value;
-      row.append(field);
-      resultArea.append(row);
+      resultArea.append(node("dt", name), node("dd", ""));
+      resultArea.lastElementChild.append(node("code", value));
     }
     if (!resultArea.childElementCount) output.textContent = "Nenhuma credencial salva.";
   } catch (error) {
-    report(error, output);
+    if (generation === revealGeneration && find("#reveal-dialog").open) {
+      report(error, output);
+      form.elements.native_password.focus();
+    }
   } finally {
-    form.reset();
+    if (generation === revealGeneration) submit.disabled = false;
   }
 };
-find("#reveal-dialog").addEventListener("close", () => find("#secret-result").replaceChildren());
+find("#reveal-dialog").addEventListener("close", () => {
+  if (find("#reveal-dialog").open) return;
+  revealGeneration += 1;
+  find("#reveal-form").reset();
+  find("#secret-result").replaceChildren();
+});
 page.querySelectorAll("[data-close]").forEach(element => { element.onclick = () => element.closest("dialog").close(); });
 page.querySelectorAll('[id^="history-"]').forEach(element => element.addEventListener("change", showHistory));
 refresh().then(() => {

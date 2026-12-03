@@ -165,14 +165,18 @@ function escapeBackup($value) {
 </form>
 </dialog>
 <dialog id="reveal-dialog">
-<form id="reveal-form"><h2>Visualizar credenciais</h2><p>Confirme a senha de <strong><?= escapeBackup($user) ?></strong> no MK-AUTH.</p>
-<label>Senha<input name="native_password" type="password" maxlength="500" required autocomplete="current-password"></label>
-<div id="secret-result"></div><p class="dialog-feedback" role="status"></p>
-<div class="actions"><button>Visualizar</button><button type="button" data-close class="secondary">Fechar</button></div></form>
+<h2>Visualizar credenciais</h2>
+<form id="reveal-form" autocomplete="off">
+<p>Confirme a senha de <strong><?= escapeBackup($user) ?></strong> no MK-AUTH.</p>
+<label>Senha do MK-AUTH<input name="native_password" type="password" maxlength="500" required autocomplete="off"></label>
+<div class="actions"><button>Visualizar</button></div>
+</form>
+<dl id="secret-result"></dl><p class="dialog-feedback" role="status"></p>
+<div class="actions"><button type="button" data-close class="secondary">Fechar</button></div>
 </dialog>
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=legacy-import" defer></script>
+<script src="app.js?v=credential-dialog" defer></script>
 </body>
 </html>

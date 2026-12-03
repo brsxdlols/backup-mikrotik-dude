@@ -24,6 +24,10 @@ def connect(device, known_hosts):
         client = paramiko.SSHClient()
         try:
             client.load_host_keys(str(known_hosts))
+            host = device["host"] if device["port"] == 22 else f'[{device["host"]}]:{device["port"]}'
+            if not client.get_host_keys().lookup(host):
+                client.close()
+                raise BackupError("chave_ssh_do_equipamento_pendente")
             client.connect(device["host"], port=device["port"], username=device["user"],
                            password=device.get("password") or None,
                            key_filename=device.get("key_path") or None,
