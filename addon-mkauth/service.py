@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """BRUNO FONTES – NETWORK CONSULTING."""
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
@@ -12,6 +13,7 @@ import shutil
 import socketserver
 import sqlite3
 import sys
+import threading
 import time
 import uuid
 import zipfile
@@ -534,11 +536,13 @@ def api(conn, request):
                       cipher().encrypt(json.dumps(dict(token=token)).encode())))
     elif action == "reveal":
         if row:
-            output = {field: read(row, True).get(field, "") for field in SECRET}
+            device = read(row, True)
+            output = {field: device.get(field, "") for field in (*SECRET, "user", "chat")}
         else:
             if key:
                 raise ValueError("equipamento_inexistente")
-            output = {"token": get_settings(conn, True).get("token", "")}
+            configured = get_settings(conn, True)
+            output = {field: configured.get(field, "") for field in ("token", "chat")}
         conn.execute("DELETE FROM reveal_attempts WHERE actor=?", (actor,))
         conn.execute("INSERT INTO audit(ts,actor,operation,target) VALUES(?,?,?,?)", (int(time.time()), actor, action, key))
         return output
@@ -624,6 +628,17 @@ def bridge():
     class Server(socketserver.TCPServer):
         allow_reuse_address = True
 
+    def run_diagnostics():
+        while True:
+            try:
+                with contextlib.closing(db()) as conn:
+                    pending = conn.execute("SELECT 1 FROM jobs WHERE state='queued' AND operation='connection' LIMIT 1").fetchone()
+                    if pending:
+                        tick(conn, diagnostics_only=True)
+            except (sqlite3.Error, OSError):
+                pass
+            time.sleep(1)
+
     with (DATA / "bridge.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -635,6 +650,7 @@ def bridge():
         with Server(("127.0.0.1", BRIDGE_PORT), Request) as server:
             pid = DATA / "bridge.pid"
             pid.write_text(str(os.getpid()))
+            threading.Thread(target=run_diagnostics, daemon=True, name="ssh-diagnostics").start()
             server.serve_forever()
 
 

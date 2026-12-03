@@ -242,7 +242,7 @@ async function watchSsh(id, job, generation) {
       await refresh().catch(() => {});
       return;
     }
-    sshProgress(test.state === "running" ? "Testando a conexão com o equipamento…" : "Teste na fila. Aguardando o agendador…");
+    sshProgress(test.state === "running" ? "Testando a conexão com o equipamento…" : "Aguardando a vez na fila de testes…");
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   if (sshCurrent(generation)) sshFinish("O teste ainda não terminou. Consulte o histórico para acompanhar o resultado.");
@@ -387,12 +387,16 @@ find("#reveal-form").onsubmit = async event => {
     const result = await api("reveal", {id: revealId, native_password: password});
     if (generation !== revealGeneration || !find("#reveal-dialog").open) return;
     form.hidden = true;
-    const secrets = [["Senha SSH", result.password], ["Token Telegram", result.token]];
+    const secrets = [["Usuário SSH", result.user], ["Senha SSH", result.password],
+      ["Token Telegram", result.token], ["Chat ID", result.chat]];
     for (const [name, value] of secrets) if (value) {
       resultArea.append(node("dt", name), node("dd", ""));
       resultArea.lastElementChild.append(node("code", value));
     }
-    if (!resultArea.childElementCount) output.textContent = "Nenhuma credencial salva.";
+    if (!resultArea.childElementCount) {
+      output.textContent = revealId ? "Nenhuma credencial salva neste equipamento."
+        : "Nenhum token global salvo. Para ver um token individual, use Credenciais na linha do equipamento.";
+    }
   } catch (error) {
     if (generation === revealGeneration && find("#reveal-dialog").open) {
       report(error, output);

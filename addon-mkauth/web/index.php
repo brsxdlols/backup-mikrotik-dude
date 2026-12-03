@@ -193,6 +193,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=local-backups" defer></script>
+<script src="app.js?v=ssh-credentials" defer></script>
 </body>
 </html>
