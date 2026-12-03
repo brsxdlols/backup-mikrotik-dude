@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """BRUNO FONTES – NETWORK CONSULTING."""
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
@@ -170,7 +171,8 @@ def install(args):
     import grp
     import pwd
     from cryptography.fernet import Fernet
-    from migration import inventory
+    from migration import import_devices, inventory, snapshot as migration_snapshot
+    import service
     import paramiko
 
     if sys.version_info < (3, 8) or tuple(map(int, paramiko.__version__.split(".")[:2])) < (3, 2):
@@ -286,6 +288,12 @@ def install(args):
                         raise ValueError("A ponte local apresentou uma identidade diferente.")
                     connection.sendall(secret + b'\n{"action":"status"}\n')
                     if json.loads(response.readline(4 * 1024**2)).get("ok") is True:
+                        if devices:
+                            with contextlib.closing(service.db()) as db, db:
+                                backup = migration_snapshot(db)
+                                imported = import_devices(db, devices)
+                            print("Snapshot preventivo de cadastros:", backup)
+                            print("Importados em quarentena:", imported)
                         return
                     break
             except (ConnectionRefusedError, TimeoutError):
@@ -295,7 +303,6 @@ def install(args):
         raise ValueError("Integração com a ponte local indisponível.")
     snapshot = apply(files, verify)
     print("Snapshot de rollback:", snapshot)
-    print("Inventário concluído. A importação em quarentena exige --stage na CLI do migrador.")
 
 
 def main():

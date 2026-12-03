@@ -173,6 +173,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js" defer></script>
+<script src="app.js?v=legacy-import" defer></script>
 </body>
 </html>

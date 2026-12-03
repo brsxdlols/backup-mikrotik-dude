@@ -2,6 +2,7 @@
 
 ## 0.1.0-rc.1
 
+- Importação automática em quarentena durante a instalação e exibição de destinos Telegram individuais no resumo.
 - Carregados os recursos nativos do MK-AUTH e substituída a chamada sudo do Apache por uma ponte autenticada em loopback executada pelo usuário dedicado.
 - Atalho com ícone de disquete no menu Provedor, logo abaixo de Backup Telegram quando o bloco de referência está presente.
 - Addon independente com cadastro, painel, diagnóstico, sessão nativa MK-AUTH, CSRF e confirmação de senha para visualizar credenciais.

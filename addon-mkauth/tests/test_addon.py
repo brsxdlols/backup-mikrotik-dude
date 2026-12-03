@@ -98,6 +98,11 @@ class MigratorTests(Workspace):
             self.assertEqual(row["imported"], 1)
             self.assertNotIn(b"synthetic", row["secret"])
             self.assertEqual(service.read(row, True)["password"], "synthetic")
+            (self.root / "archives").mkdir()
+            visible = service.api(conn, {"action": "status"})["devices"]
+            self.assertEqual(len(visible), 2)
+            self.assertTrue(all(item["migration_pending"] for item in visible))
+            self.assertTrue(all("password" not in item and "token" not in item for item in visible))
             self.assertTrue(key.exists())
 
     def test_activation_requires_validated_backup_and_disabled_legacy(self):

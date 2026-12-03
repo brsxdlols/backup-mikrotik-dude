@@ -120,7 +120,11 @@ function render() {
   const archived = jobs.filter(job => job.result.file);
   const latest = archived[0];
   const active = devices.filter(device => device.enabled && !device.migration_pending);
-  const scheduler = Date.now() / 1000 - state.heartbeat < 180 ? "Ativo" : "Sem sinal recente";
+  const scheduler = !state.recovery ? "Aguardando chave de recuperação" :
+    (Date.now() / 1000 - state.heartbeat < 180 ? "Ativo" : "Sem sinal recente");
+  const individualDestinations = devices.filter(device => device.individual_telegram).length;
+  const telegram = state.settings.token_set && state.settings.chat ? "Destino global configurado" :
+    (individualDestinations ? individualDestinations + " com destino individual" : "Sem destino configurado");
   const metrics = {
     "Equipamentos": devices.length, "Ativos": active.length,
     "MikroTik": devices.filter(device => device.kind === "routeros").length,
@@ -128,7 +132,7 @@ function render() {
     "Backups gerados": state.backup_counts.generated, "Falhas": state.backup_counts.failed,
     "Parciais": state.backup_counts.partial, "Credenciais não verificadas": state.backup_counts.unverified,
     "Último backup": stamp(latest?.finished), "Próximo backup": stamp(state.next_backup),
-    "Agendador": scheduler, "Telegram": state.settings.token_set && state.settings.chat ? "Configurado" : "Sem destino global",
+    "Agendador": scheduler, "Telegram": telegram,
     "Armazenamento local": size(state.stored)
   };
   const indicators = find("#indicators");

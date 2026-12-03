@@ -436,7 +436,12 @@ def api(conn, request):
         for job in jobs:
             job["result"] = json.loads(job["result"] or "{}")
         rows = list(conn.execute("SELECT * FROM devices ORDER BY json_extract(info,'$.name')"))
-        devices = [dict(read(row), id=row["id"], migration_pending=bool(row["imported"])) for row in rows]
+        devices = []
+        for row in rows:
+            record = read(row)
+            private = read(row, True)
+            devices.append(dict(record, id=row["id"], migration_pending=bool(row["imported"]),
+                                individual_telegram=bool(private.get("token") and record.get("chat"))))
         stats = dict(conn.execute("SELECT state,count(*) FROM jobs GROUP BY state"))
         backup_status = dict(conn.execute("""SELECT COALESCE(json_extract(result,'$.status'),''), count(*)
             FROM jobs WHERE operation='backup' AND state IN ('done','failed') GROUP BY 1"""))
