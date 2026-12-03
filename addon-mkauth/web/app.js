@@ -18,6 +18,7 @@ const labels = {
   ssh_conexao: "Falha de conexão SSH", transferencia: "Falha de transferência",
   telegram_api: "Falha na API do Telegram", geracao: "Falha de geração", integridade: "Falha de integridade",
   espaco: "Espaço insuficiente", senha_incorreta: "Senha incorreta.",
+  chave_de_recuperacao_pendente: "Cadastre a chave pública age para liberar o worker e as operações externas.",
   limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
 };
 const label = (value) => labels[value] || (value ? String(value).replaceAll("_", " ") : "—");

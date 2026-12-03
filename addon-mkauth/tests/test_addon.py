@@ -195,6 +195,15 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
+    def test_panel_without_recovery_cannot_queue_or_discover(self):
+        (self.root / "archives").mkdir()
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            self.assertFalse(service.api(conn, {"action": "status"})["recovery"])
+            for action in ("backup", "connection", "send", "all", "discover", "telegram_test"):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, "chave_de_recuperacao_pendente"):
+                    service.api(conn, {"action": action})
+            self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+
     def test_notification_is_throttled_and_recovery_is_announced(self):
         device = dict(mode="both", name="Roteador sintético")
         with patch.object(service, "DATA", self.root), contextlib.closing(service.db()) as conn:

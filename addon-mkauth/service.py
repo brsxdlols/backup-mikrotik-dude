@@ -346,6 +346,8 @@ def notify(conn, key, device, result):
 
 def tick(conn):
     import fcntl
+    if not (CONFIG / "recipients").is_file():
+        return
     with (DATA / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -407,6 +409,8 @@ def tick(conn):
 
 def api(conn, request):
     action = text(request.get("action"), 32, True)
+    if action in ("discover", "all", *OPS) and not (CONFIG / "recipients").is_file():
+        raise ValueError("chave_de_recuperacao_pendente")
     key = text(request.get("id", ""), 32)
     row = conn.execute("SELECT * FROM devices WHERE id=?", (key,)).fetchone()
     actor = text(request.get("actor", "CLI"), 255, True)
@@ -440,7 +444,7 @@ def api(conn, request):
         timezone = timezone_file.read_text().strip() if timezone_file.is_file() else ""
         return dict(devices=devices, jobs=jobs, stats=stats, settings=get_settings(conn), version=VERSION,
                     timezone=timezone,
-                    next_backup=next_backup(rows, dt.datetime.now().astimezone()),
+                    next_backup=next_backup(rows, dt.datetime.now().astimezone()) if (CONFIG / "recipients").is_file() else None,
                     backup_counts=dict(generated=backup_status.get("gerado", 0) + unverified, failed=failed,
                                        partial=backup_status.get("parcial", 0), unverified=unverified),
                     heartbeat=int(heartbeat.stat().st_mtime) if heartbeat.exists() else 0,

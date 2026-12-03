@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import signal
 import stat
 import subprocess
@@ -169,9 +170,22 @@ def install(args):
 
     if sys.version_info < (3, 8) or tuple(map(int, paramiko.__version__.split(".")[:2])) < (3, 2):
         raise ValueError("Requer Python 3.8+ e Paramiko 3.2+.")
-    for cmd in ("age", "sudo", "visudo", "useradd", "runuser"):
+    for cmd in ("sudo", "visudo", "useradd", "runuser"):
         if not shutil.which(cmd):
             raise ValueError("Dependência ausente: " + cmd)
+    python_path = Path(sys.executable).resolve()
+    age_bin = args.age_bin or shutil.which("age")
+    if not age_bin and not args.panel_only:
+        raise ValueError("Dependência ausente: age")
+    if age_bin:
+        age_bin = Path(age_bin).resolve()
+    for executable in (python_path, age_bin):
+        if executable is None:
+            continue
+        if not executable.is_file() or not os.access(executable, os.X_OK) or any(
+            path.stat().st_uid != 0 or path.stat().st_mode & 0o022 for path in (executable, *executable.parents)
+        ):
+            raise ValueError("Executável precisa estar em diretório administrado por root.")
     for path in (Path("/opt/mk-auth/include/addons.inc.hhvm"), Path("/opt/mk-auth/include/conexao.php"), MENU):
         if not path.is_file() or path.is_symlink():
             raise ValueError("Estrutura do MK-AUTH não reconhecida: " + str(path))
@@ -184,14 +198,20 @@ def install(args):
     print("PHP CLI validado:", php)
     if args.check:
         return
-    if not args.recovery_confirmed or not args.recipients:
-        raise ValueError("Informe --recipients e --recovery-confirmed após testar a chave de recuperação offline.")
-    recipients = args.recipients.read_bytes()
-    keys = [line for line in recipients.splitlines() if line and not line.startswith(b"#")]
-    if not keys or not all(re.fullmatch(rb"age1[023456789acdefghjklmnpqrstuvwxyz]{50,90}", key) for key in keys):
-        raise ValueError("O arquivo deve conter destinatários públicos age do tipo X25519.")
-    with tempfile.TemporaryDirectory() as directory:
-        run("age", "-R", args.recipients, "-o", Path(directory) / "probe.age", "/dev/null")
+    receipt = CONF / "recipients"
+    recipients = None
+    if args.panel_only:
+        if receipt.exists() or CRON.exists() or args.recipients or args.recovery_confirmed:
+            raise ValueError("Instalação de painel exige um addon sem agendamento e sem destinatário.")
+    else:
+        if not args.recovery_confirmed or not args.recipients:
+            raise ValueError("Informe --recipients e --recovery-confirmed após testar a chave de recuperação offline.")
+        recipients = args.recipients.read_bytes()
+        keys = [line for line in recipients.splitlines() if line and not line.startswith(b"#")]
+        if not keys or not all(re.fullmatch(rb"age1[023456789acdefghjklmnpqrstuvwxyz]{50,90}", key) for key in keys):
+            raise ValueError("O arquivo deve conter destinatários públicos age do tipo X25519.")
+        with tempfile.TemporaryDirectory() as directory:
+            run(age_bin, "-R", args.recipients, "-o", Path(directory) / "probe.age", "/dev/null")
     try:
         worker = pwd.getpwnam(NAME)
     except KeyError:
@@ -213,30 +233,36 @@ def install(args):
     Fernet(config.read_bytes().strip())
     if not (CONF / "known_hosts").exists():
         atomic(CONF / "known_hosts", b"", 0o640, 0, worker.pw_gid)
-    receipt = CONF / "recipients"
-    if receipt.exists() and receipt.read_bytes() != recipients:
+    if recipients and receipt.exists() and receipt.read_bytes() != recipients:
         raise ValueError("Destinatário existente diverge. Preserve a recuperação dos arquivos anteriores.")
-    if not receipt.exists():
+    if recipients and not receipt.exists():
         atomic(receipt, recipients, 0o640, 0, worker.pw_gid)
     sudo = f'{web_user.pw_name} ALL=({NAME}) NOPASSWD: {BIN} ""\n'.encode()
     with tempfile.NamedTemporaryFile() as policy:
         policy.write(sudo)
         policy.flush()
         run("visudo", "-c", "-f", policy.name)
-    wrapper = b'#!/bin/sh\numask 077\nexport PATH=/usr/bin:/bin\nexec /usr/bin/python3 -I /usr/local/lib/mka-backup-rede/entry.py "$@"\n'
+    wrapper = ('#!/bin/sh\numask 077\nexport PATH=/usr/bin:/bin\n'
+               + ('export MKA_REDE_AGE=' + shlex.quote(str(age_bin)) + '\n' if age_bin else '')
+               + 'exec ' + shlex.quote(str(python_path)) + ' -I /usr/local/lib/mka-backup-rede/entry.py "$@"\n').encode()
     entry = b'import sys\nsys.path.insert(0,"/usr/local/lib/mka-backup-rede")\nimport service\nservice.main()\n'
     files = [(LIB / name, (SRC / name).read_bytes(), 0o644) for name in ("service.py", "transport.py", "telegram.py", "migration.py")]
     files += [(WEB / name, (SRC / "web" / name).read_bytes(), 0o644) for name in ("index.php", "app.js", "app.css")]
     files += [(LIB / "entry.py", entry, 0o644), (BIN, wrapper, 0o755), (SUDO, sudo, 0o440),
               (WEB / "addons.class.php", b"<?php require_once '/opt/mk-auth/include/addons.inc.hhvm';\n", 0o644),
-              (MENU, plan_menu(MENU.read_bytes().decode("utf-8")).encode(), stat.S_IMODE(MENU.stat().st_mode)),
-              (CRON, (f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} tick >/dev/null 2>&1\n").encode(), 0o644)]
+              (MENU, plan_menu(MENU.read_bytes().decode("utf-8")).encode(), stat.S_IMODE(MENU.stat().st_mode))]
+    if not args.panel_only:
+        files.append((CRON, (f"PATH=/usr/bin:/bin\n* * * * * {NAME} {BIN} tick >/dev/null 2>&1\n").encode(), 0o644))
     def verify():
-        run("visudo", "-c")
+        run("visudo", "-c", "-f", SUDO)
         run(php, "-l", WEB / "index.php")
         result = subprocess.run(["runuser", "-u", args.web_user, "--", "sudo", "-n", "-u", NAME, str(BIN)],
                                 input=b'{"action":"status"}', stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, check=True, timeout=15)
+                                stderr=subprocess.PIPE, timeout=15)
+        if result.returncode and not result.stdout:
+            if result.stderr.startswith((b"sudo:", b"runuser:")):
+                print(result.stderr.decode(errors="replace").splitlines()[0], file=sys.stderr)
+            raise ValueError("A ponte sudo do painel falhou.")
         if json.loads(result.stdout).get("ok") is not True:
             raise ValueError("Integração com o worker indisponível.")
     snapshot = apply(files, verify)
@@ -249,6 +275,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--php")
+    parser.add_argument("--age-bin", type=Path)
+    parser.add_argument("--panel-only", action="store_true")
     parser.add_argument("--web-user", default="www-data")
     parser.add_argument("--recipients", type=Path)
     parser.add_argument("--recovery-confirmed", action="store_true")
@@ -278,6 +306,12 @@ def main():
                 install(args)
     except (OSError, KeyError, ValueError, subprocess.SubprocessError) as exc:
         if isinstance(exc, subprocess.SubprocessError):
+            if isinstance(exc, subprocess.CalledProcessError):
+                command = Path(exc.cmd[0]).name
+                if command in ("visudo", "php", "runuser", "useradd"):
+                    print(f"{command} retornou {exc.returncode}.", file=sys.stderr)
+                    if command == "visudo" and exc.stderr:
+                        print(exc.stderr.decode(errors="replace"), file=sys.stderr)
             parser.exit(1, "Falha de validação ou dependência. Consulte o snapshot local.\n")
         parser.exit(1, str(exc) + "\n")
 

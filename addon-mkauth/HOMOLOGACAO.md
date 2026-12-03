@@ -8,13 +8,13 @@ Backup MikroTik e The Dude — 0.1.0-rc.1 — 03/12/2026
 
 - Repositório Backup Manager, main no commit 48b075b34f8b125d02257da772feea14a9db578e e v3-beta no commit c1e0136c437e2629c6fa834c1cdd6e73c73ef305. A revisão técnica concentrou-se nos formatos de cron e cadastro, exportação, histórico, caminhos de instalação, retenção e fluxo de atualização. Os formatos de histórico dos scripts antigos ficaram fora da importação.
 - Addon Backup Telegram, referência local identificada como v1.6.1. A revisão de integração usou sessão nativa, perm_backup, consulta preparada, confirmação de senha, CSRF, marcação de menu, detecção PHP e estratégia de permissões. O novo addon usa dados, worker e destinos próprios.
-- Execução local no Windows com dados sintéticos. A Paulo Telecom foi escolhida como cenário de coexistência. O servidor de produção permaneceu sem acesso e sem alteração. Os testes usaram respostas Telegram simuladas.
+- Execução local no Windows com dados sintéticos e validação do painel no Devuan 3 da Paulo Telecom. As rotinas anteriores foram preservadas. Os testes usaram respostas Telegram simuladas.
 
 ## Resultados
 
 | Verificação | Resultado |
 | --- | --- |
-| Suíte Python | 18 testes aprovados |
+| Suíte Python | 19 testes aprovados |
 | Atalho em Provedor | Inclusão após Backup Telegram e atualização sem duplicação validadas com uma amostra do menu |
 | Legacy, Manager e V3 | Amostras sintéticas reconhecidas, incluindo IPv6 e horários |
 | Cron duplicado e comando composto | Duplicidade sinalizada e linha perigosa recusada |
@@ -29,7 +29,7 @@ Backup MikroTik e The Dude — 0.1.0-rc.1 — 03/12/2026
 | Rollback do instalador | Arquivo anterior restaurado e arquivo novo removido com falha injetada. A escrita atômica POSIX foi simulada no teste Windows |
 | PHP 7.1.33 e 8.0.30 | Sintaxe da página validada com ambos os binários |
 | JavaScript | Sintaxe validada com Node.js |
-| Bash e sistema Linux | Git Bash e WSL barrados pelas permissões locais. Instalação, atualização, cron, visudo e AppArmor aguardam execução em Linux |
+| Devuan 3 da Paulo Telecom | Runtime privado e painel instalados. Ponte sudo validada, atalho confirmado em Provedor após Backup Telegram e cron do addon suspenso |
 
 ## Pendências para aprovação
 

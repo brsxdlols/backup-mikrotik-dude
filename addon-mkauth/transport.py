@@ -1,4 +1,5 @@
 """BRUNO FONTES – NETWORK CONSULTING."""
+import os
 import re
 import shutil
 import subprocess
@@ -202,7 +203,7 @@ def archive(client, device, version, work, preserve):
 def age(source, target, argument, key):
     mode = ["-d"] if argument == "-i" else []
     try:
-        subprocess.run(["age"] + mode + [argument, str(key), "-o", str(target), str(source)],
+        subprocess.run([os.environ.get("MKA_REDE_AGE", "age")] + mode + [argument, str(key), "-o", str(target), str(source)],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=600)
     except (OSError, subprocess.SubprocessError):
