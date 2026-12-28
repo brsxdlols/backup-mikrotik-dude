@@ -204,8 +204,6 @@ def telegram_destination(conn, device):
 
 
 def send_archive(conn, device, result, path):
-    if path.suffix != ".age":
-        raise transport.BackupError("telegram_arquivo_sem_criptografia")
     token, chat = telegram_destination(conn, device)
     stamp = dt.datetime.fromtimestamp(result["timestamp"])
     size = f'{path.stat().st_size / 1024:.1f}'.replace(".", ",")
@@ -219,7 +217,17 @@ def send_archive(conn, device, result, path):
                f'📅 Backup: {stamp:%d/%m/%Y}\n\n🕐 Horário: {stamp:%H:%M:%S}\n\n'
                f'📦 Arquivo: {path.name}\n\n📊 Tamanho: {size} KB\n\n'
                f'⚙️ RouterOS: {result["version"]}\n\n{summary}{credentials}')
-    telegram.api(token, "sendDocument", {"chat_id": chat, "caption": caption}, path)
+    parts = telegram.split(path, DATA / "staging" / (path.stem + "-parts"))
+    total = len(parts)
+    if total == 1:
+        telegram.api(token, "sendDocument", {"chat_id": chat, "caption": caption}, path)
+        result["telegram_parts"] = 1
+        return
+    for index, part in enumerate(parts, 1):
+        part_caption = f"{caption}\n\n📦 Parte {index} de {total}: {part.name}"
+        telegram.api(token, "sendDocument", {"chat_id": chat, "caption": part_caption}, part)
+    result["telegram_parts"] = total
+    result["telegram_manifest"] = telegram.manifest(path, parts)
 
 
 def checksum(path):
@@ -295,7 +303,7 @@ def operate(conn, key, operation, device):
         shutil.rmtree(work)
     result = dict(status=status, fields=fields, version=version, warnings=warnings, file=path.name, sha256=checksum(path),
                   size=path.stat().st_size, timestamp=int(time.time()), integrity="crc_ok", delivery="local")
-    if device["mode"] in ("both", "telegram") and path.suffix == ".age":
+    if device["mode"] in ("both", "telegram"):
         try:
             send_archive(conn, device, result, path)
             result["delivery"] = "enviado"

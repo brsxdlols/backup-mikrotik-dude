@@ -59,12 +59,28 @@ function cells(parent, values) {
   values.forEach(value => { row.insertCell().textContent = value; });
   return row;
 }
-function button(name, click) {
+function button(name, click, primary = false) {
   const element = node("button", name);
   element.type = "button";
-  element.className = "secondary";
+  if (!primary) element.className = "secondary";
   element.addEventListener("click", click);
   return element;
+}
+function badge(textValue, kind) {
+  const element = node("span", textValue);
+  element.className = "badge " + kind;
+  return element;
+}
+function moreMenu(items) {
+  const wrapper = node("div", "");
+  wrapper.className = "menu";
+  const toggle = button("Mais ▾", () => wrapper.classList.toggle("open"));
+  toggle.className = "secondary";
+  const panel = node("div", "");
+  panel.className = "menu-panel";
+  items.forEach(([name, click]) => panel.append(button(name, () => { wrapper.classList.remove("open"); click(); })));
+  wrapper.append(toggle, panel);
+  return wrapper;
 }
 function selectOptions(element, values) {
   const previous = element.value;
@@ -167,33 +183,64 @@ function render() {
     card.append(node("span", name), node("strong", value));
     indicators.append(card);
   });
+  const overview = find("#overview-status");
+  if (overview) {
+    overview.replaceChildren();
+    const summary = node("p", "Equipamentos: " + devices.length + " · Ativos: " + active.length + " · Falhas: " + state.backup_counts.failed + " · Pendentes de migração: " + devices.filter(d => d.migration_pending).length);
+    overview.append(summary);
+  }
   const body = find("#devices");
   body.replaceChildren();
-  for (const device of devices) {
+  const search = (find("#device-search")?.value || "").toLowerCase();
+  const typeFilter = find("#device-type")?.value || "";
+  const stateFilter = find("#device-state")?.value || "";
+  const filtered = devices.filter(device => {
+    if (search && !(device.name.toLowerCase().includes(search) || (device.host + "").toLowerCase().includes(search))) return false;
+    if (typeFilter && device.kind !== typeFilter) return false;
+    if (stateFilter === "active" && (!device.enabled || device.migration_pending)) return false;
+    if (stateFilter === "migration" && !device.migration_pending) return false;
+    if (stateFilter === "disabled" && device.enabled) return false;
+    return true;
+  });
+  const cards = find("#device-cards");
+  cards.replaceChildren();
+  for (const device of filtered) {
     const schedule = device.frequency === "manual" ? "Manual" : label(device.frequency) + " · " + device.time;
-    const row = cells(body, [device.name, label(device.kind), device.host + " / " + device.port, schedule,
-      device.migration_pending ? "Migração pendente" : (device.enabled ? "Ativo" : "Desativado")]);
+    const statusKind = device.migration_pending ? "none" : (device.enabled ? "ok" : "warn");
+    const statusText = device.migration_pending ? "Migração pendente" : (device.enabled ? "Ativo" : "Desativado");
+    const row = cells(body, [badge(statusText, statusKind), device.name, "—", "—", schedule]);
     const actions = row.insertCell();
     actions.className = "actions";
     const id = device.id;
     const queued = (name, operation) => button(name, () => run(operation, {id}, "Operação adicionada à fila."));
-    actions.append(button("Editar", () => edit(device)), button("Testar SSH", () => testSsh(device)),
-      button("Histórico", () => {find("#history-device").value = id; showHistory(); find("#history-device").focus();}),
-      button("Credenciais", () => reveal(id)));
-    if (device.migration_pending) {
-      actions.append(queued("Validar backup local", "preview"));
-    } else {
-      actions.append(queued("Backup agora", "backup"), queued("Verificar último", "verify"),
-        queued("Testar Telegram", "telegram_test"),
-        button(device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")));
-      if (state.recovery) actions.append(queued("Enviar último", "send"));
-    }
-    actions.append(button("Remover", () => {
-      if (window.confirm("Remover o cadastro de " + device.name + "? Os backups existentes serão preservados.")) {
-        run("remove", {id, confirm: true}, "Equipamento removido.");
-      }
-    }));
+    actions.append(button("Testar SSH", () => testSsh(device), true),
+      button("Backup agora", () => run("backup", {id}, "Operação adicionada à fila.")));
+    const moreItems = [["Editar", () => edit(device)],
+      ["Histórico", () => {find("#history-device").value = id; showHistory(); document.querySelector('.tab[data-tab="history"]').click();}],
+      ["Credenciais", () => reveal(id)],
+      ["Verificar último", () => run("verify", {id}, "Operação adicionada à fila.")],
+      ["Testar Telegram", () => run("telegram_test", {id}, "Operação adicionada à fila.")]];
+    if (state.recovery) moreItems.push(["Enviar último", () => run("send", {id}, "Operação adicionada à fila.")]);
+    if (device.migration_pending) moreItems.unshift(["Validar backup local", () => run("preview", {id}, "Operação adicionada à fila.")]);
+    moreItems.push([device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")]);
+    moreItems.push(["Remover", () => { if (window.confirm("Remover o cadastro de " + device.name + "?")) run("remove", {id, confirm: true}, "Equipamento removido."); }]);
+    actions.append(moreMenu(moreItems));
+    // mobile card
+    const card = node("div", "");
+    card.className = "device-card";
+    const title = node("div", device.name + " · " + label(device.kind));
+    title.className = "title";
+    const meta = node("div", "");
+    meta.className = "meta";
+    meta.append(node("span", "Estado: " + statusText), node("span", "Agendamento: " + schedule),
+      node("span", "Endereço: " + device.host + ":" + device.port));
+    const cardActions = node("div", "");
+    cardActions.className = "actions";
+    cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems));
+    card.append(title, meta, cardActions);
+    cards.append(card);
   }
+  if (!filtered.length) { cells(body, ["Nenhum equipamento encontrado."]).firstChild.colSpan = 6; }
   if (!devices.length) cells(body, ["Nenhum equipamento cadastrado."]).firstChild.colSpan = 6;
   selectOptions(find("#history-device"), devices.map(device => [device.id, device.name]));
   selectOptions(find("#history-operation"), ["backup", "connection", "verify", "send", "telegram_test", "preview"].map(value => [value, label(value)]));
@@ -414,6 +461,17 @@ find("#reveal-dialog").addEventListener("close", () => {
 });
 page.querySelectorAll("[data-close]").forEach(element => { element.onclick = () => element.closest("dialog").close(); });
 page.querySelectorAll('[id^="history-"]').forEach(element => element.addEventListener("change", showHistory));
+page.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {
+  page.querySelectorAll(".tab").forEach(item => item.classList.remove("active"));
+  tab.classList.add("active");
+  const selected = tab.dataset.tab;
+  page.querySelectorAll(".tab-panel").forEach(panel => { panel.hidden = panel.dataset.tab !== selected; });
+}));
+["device-search","device-type","device-state"].forEach(id => {
+  const el = find("#" + id);
+  if (el) el.addEventListener("input", () => render());
+  if (el) el.addEventListener("change", () => render());
+});
 refresh().then(() => {
   const form = find("#telegram");
   form.elements.chat.value = state.settings.chat || "";

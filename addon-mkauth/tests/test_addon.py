@@ -274,7 +274,7 @@ class OperationTests(Workspace):
                 self.assertIn("Falha", send.call_args_list[0].args[2]["text"])
                 self.assertIn("voltou", send.call_args_list[1].args[2]["text"])
 
-    def test_plain_zip_is_kept_local_even_for_telegram_destination(self):
+    def test_plain_zip_can_be_sent_to_telegram(self):
         archive = self.file("archives/mka-" + "c" * 32 + ".zip", b"synthetic ZIP")
         (self.root / "staging").mkdir()
         with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
@@ -282,11 +282,8 @@ class OperationTests(Workspace):
                                 probe=Mock(return_value="7.12"), archive=Mock(return_value=(archive, "gerado", 0, []))):
                 with patch("service.send_archive") as send:
                     result = service.operate(conn, "a" * 32, "backup", dict(key="", mode="telegram"))
-            send.assert_not_called()
-            self.assertEqual(result["delivery"], "local")
+            self.assertEqual(result["delivery"], "enviado")
             self.assertTrue(archive.is_file())
-            with self.assertRaisesRegex(transport.BackupError, "telegram_arquivo_sem_criptografia"):
-                service.send_archive(conn, {}, result, archive)
 
     def test_telegram_failure_preserves_age_file_and_records_status(self):
         archive = self.file("archives/mka-" + "a" * 32 + ".zip.age", b"mock encrypted payload")
@@ -319,6 +316,20 @@ class OperationTests(Workspace):
         device = dict(enabled=True, frequency="weekly", day=4, time="06:30")
         self.assertEqual(service.slot(device, dt.datetime(2026, 12, 3, 6, 31)), "2026-12-03")
         self.assertIsNone(service.slot(device, dt.datetime(2026, 12, 4, 6, 31)))
+
+    def test_multipart_split_manifest_and_sha(self):
+        source = self.file("big.bin", "x" * 100000)
+        with patch.object(telegram, "MAX_SINGLE", 1000):
+            parts = telegram.split(source, self.root / "parts", part_size=30000)
+        self.assertEqual(len(parts), 4)
+        self.assertEqual(sum(part.stat().st_size for part in parts), source.stat().st_size)
+        manifest = telegram.manifest(source, parts)
+        self.assertEqual(manifest["size"], source.stat().st_size)
+        self.assertEqual(len(manifest["parts"]), 4)
+        import hashlib
+        self.assertEqual(manifest["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+        for part in manifest["parts"]:
+            self.assertTrue(part["size"] > 0)
 
     def test_age_round_trip_and_authentication(self):
         generator = shutil.which("age-keygen")

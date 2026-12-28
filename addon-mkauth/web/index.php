@@ -120,16 +120,28 @@ function escapeBackup($value) {
 <body>
 <?php include '../../topo.php'; ?>
 <main id="backup-rede">
-<header class="banner"><h1>Backup MikroTik e The Dude</h1><p>Gerencie, automatize e acompanhe os backups dos equipamentos da sua rede.</p></header>
+<header class="banner"><h1>Backup MikroTik e The Dude</h1><p>Gerencie, automatize e acompanhe os backups em ZIP, enviados ao Telegram e prontos para descompactar.</p></header>
 <p id="feedback" role="status" aria-live="polite"></p>
-<section class="panel"><div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
-<div id="indicators" class="cards"></div></section>
-<section class="panel">
+<nav class="tabs" role="tablist">
+<button class="tab active" data-tab="overview">Visão geral</button>
+<button class="tab" data-tab="devices">Equipamentos</button>
+<button class="tab" data-tab="history">Histórico</button>
+<button class="tab" data-tab="telegram">Telegram</button>
+<button class="tab" data-tab="settings">Configurações</button>
+</nav>
+<section class="panel tab-panel" data-tab="overview">
+<div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
+<div id="indicators" class="cards"></div>
+<div id="overview-status" class="status-grid"></div>
+</section>
+<section class="panel tab-panel" data-tab="devices" hidden>
 <div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary" aria-describedby="backup-all-help" disabled>Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
 <p id="backup-all-help">Carregando disponibilidade dos backups…</p>
-<div class="scroll"><table><thead><tr><th>Equipamento</th><th>Tipo</th><th>Endereço</th><th>Agendamento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
+<div class="filters"><input id="device-search" placeholder="Buscar por nome ou IP…" aria-label="Buscar equipamento"><select id="device-type"><option value="">Tipo</option><option value="routeros">MikroTik</option><option value="dude">The Dude</option></select><select id="device-state"><option value="">Situação</option><option value="active">Ativo</option><option value="migration">Migração pendente</option><option value="disabled">Desativado</option></select></div>
+<div class="scroll"><table><thead><tr><th>Estado</th><th>Equipamento</th><th>Último backup</th><th>Último SSH</th><th>Agendamento</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
+<div id="device-cards" class="device-cards"></div>
 </section>
-<section class="panel"><h2>Integração Telegram</h2>
+<section class="panel tab-panel" data-tab="telegram" hidden><h2>Integração Telegram</h2>
 <form id="telegram">
 <div class="fields"><label>Token do bot<input name="token" type="password" maxlength="180" autocomplete="new-password"></label><label>Chat ID<input name="chat" maxlength="25"></label><label>Limite de armazenamento (MB)<input name="limit_mb" type="number" min="128" max="1048576"></label><label>Retenção do histórico (dias)<input name="history_days" type="number" min="1" max="3650"></label></div>
 <div class="actions"><button>Salvar integração</button><button id="discover" type="button" class="secondary">Buscar chats</button><button id="reveal-global" type="button" class="secondary">Visualizar token</button></div>
@@ -137,11 +149,11 @@ function escapeBackup($value) {
 </form>
 <details><summary>Como configurar o bot</summary><ol><li>Crie um bot em <a href="https://t.me/BotFather" rel="noreferrer">BotFather</a> com <code>/newbot</code>.</li><li>Adicione o bot ao destino e permita o envio de documentos.</li><li>Envie <code>/start</code> ao bot ou <code>/start@nome_do_bot</code> no grupo e busque os chats. Depois salve o destino e use a ação de teste em um equipamento.</li></ol></details>
 </section>
-<section class="panel"><h2>Histórico de operações</h2>
+<section class="panel tab-panel" data-tab="history" hidden><h2>Histórico de operações</h2>
 <div class="fields"><label>Equipamento<select id="history-device"></select></label><label>Desde<input id="history-date" type="date"></label><label>Operação<select id="history-operation"></select></label><label>Status<select id="history-state"></select></label></div>
 <div class="scroll"><table><thead><tr><th>Data e hora</th><th>Equipamento</th><th>Operação</th><th>Origem</th><th>Versão</th><th>Arquivo</th><th>Tamanho</th><th>Duração</th><th>Integridade</th><th>Envio</th><th>Resultado</th></tr></thead><tbody id="history"></tbody></table></div>
 </section>
-<section class="panel"><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
+<section class="panel tab-panel" data-tab="settings" hidden><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
 <dialog id="device-dialog">
 <form id="device-form">
 <h2>Equipamento</h2><input name="id" type="hidden">

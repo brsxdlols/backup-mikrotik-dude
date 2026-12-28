@@ -30,3 +30,32 @@
 #backup-rede dt{font-weight:600}
 #backup-rede dd{margin:0 0 8px}
 #backup-rede #feedback:empty{display:none}
+#backup-rede .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+#backup-rede .tab{background:#fff;color:var(--navy);border:1px solid #a8bbd2;border-radius:8px;padding:8px 12px;font-weight:600}
+#backup-rede .tab.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+#backup-rede .filters{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#backup-rede .filters input,#backup-rede .filters select{flex:1;min-width:160px}
+#backup-rede .badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700}
+#backup-rede .badge.ok{background:#e7f6ec;color:#1f7a3d}
+#backup-rede .badge.warn{background:#fff4e5;color:#9a6200}
+#backup-rede .badge.fail{background:#fde8e8;color:#b02020}
+#backup-rede .badge.none{background:#eef1f5;color:#5a6472}
+#backup-rede .device-cards{display:none}
+#backup-rede .device-card{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}
+#backup-rede .device-card .title{font-weight:700;color:var(--navy)}
+#backup-rede .device-card .meta{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:8px 0;font-size:13px}
+#backup-rede .device-card .actions{margin-top:8px}
+#backup-rede .menu{position:relative;display:inline-block}
+#backup-rede .menu-panel{position:absolute;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;display:none;flex-direction:column;gap:4px;z-index:20;min-width:160px}
+#backup-rede .menu.open .menu-panel{display:flex}
+#backup-rede .menu-panel button{background:#fff;color:var(--navy);border:1px solid #a8bbd2;text-align:left}
+@media (max-width:760px){
+  #backup-rede .scroll table{display:none}
+  #backup-rede .device-cards{display:block}
+  #backup-rede .tabs{overflow:auto;flex-wrap:nowrap}
+  #backup-rede .tab{white-space:nowrap}
+}
+@media (max-width:520px){
+  #backup-rede .metric strong{font-size:16px}
+  #backup-rede .device-card .meta{grid-template-columns:1fr}
+}

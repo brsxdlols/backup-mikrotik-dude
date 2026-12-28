@@ -7,9 +7,49 @@ import uuid
 from transport import BackupError
 
 
+MAX_SINGLE = 49_000_000
+PART_SIZE = 48_000_000
+
+
+def split(path, directory, part_size=PART_SIZE):
+    '''Divide um arquivo em partes de tamanho seguro. Retorna lista de Path.'''
+    directory.mkdir(parents=True, exist_ok=True)
+    size = path.stat().st_size
+    if size <= MAX_SINGLE:
+        return [path]
+    parts = []
+    index = 1
+    total = (size + part_size - 1) // part_size
+    with path.open("rb") as source:
+        while True:
+            chunk = source.read(part_size)
+            if not chunk:
+                break
+            part = directory / f"{path.name}.part{index:03d}"
+            part.write_bytes(chunk)
+            parts.append(part)
+            index += 1
+    return parts
+
+
+def manifest(path, parts):
+    import hashlib
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024**2), b""):
+            digest.update(chunk)
+    return {
+        "file": path.name,
+        "size": path.stat().st_size,
+        "sha256": digest.hexdigest(),
+        "parts": [{"name": part.name, "size": part.stat().st_size,
+                   "sha256": hashlib.sha256(part.read_bytes()).hexdigest()} for part in parts],
+    }
+
+
 def api(token, method, fields=None, path=None):
     fields = fields or {}
-    if path and path.stat().st_size > 49_000_000:
+    if path and path.stat().st_size > MAX_SINGLE:
         raise BackupError("telegram_tamanho")
     for attempt in range(3):
         connection = http.client.HTTPSConnection("api.telegram.org", timeout=30)
