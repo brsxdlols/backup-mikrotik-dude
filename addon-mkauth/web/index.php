@@ -11,7 +11,8 @@ header('Referrer-Policy: same-origin');
 $user = $_SESSION['MKA_Usuario'] ?? ($_SESSION['MM_Usuario'] ?? '');
 if (!is_string($user) || $user === '') {
     http_response_code(403);
-    exit('Sessão do MK-AUTH necessária.');
+    header('Content-Type: text/html; charset=utf-8');
+    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar no MK-AUTH</title><body><p>Sua sessão do MK-AUTH expirou ou não está ativa.</p><p><a href="/admin/login.hhvm">Entrar no MK-AUTH</a></p></body></html>');
 }
 $query = $LOADMYSQL->prepare("SELECT a.sha FROM sis_acesso a WHERE a.login=? AND a.ativo='sim' AND EXISTS (SELECT 1 FROM sis_perm p WHERE p.usuario=a.login AND p.nome='perm_backup' AND p.permissao='sim') LIMIT 1");
 if (!$query || !$query->bind_param('s', $user) || !$query->execute()) {
@@ -23,7 +24,8 @@ $allowed = $query->fetch();
 $query->close();
 if (!$allowed) {
     http_response_code(403);
-    exit('Permissão de backup necessária.');
+    header('Content-Type: text/html; charset=utf-8');
+    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acesso negado</title><body><p>Seu usuário não tem permissão Backup em Geral → Backup do MK-AUTH.</p><p><a href="/admin/index.hhvm">Voltar ao painel</a></p></body></html>');
 }
 if (empty($_SESSION['backup_rede_csrf'])) {
     $_SESSION['backup_rede_csrf'] = bin2hex(random_bytes(32));
@@ -154,29 +156,40 @@ function escapeBackup($value) {
 <div class="scroll"><table><thead><tr><th>Data e hora</th><th>Equipamento</th><th>Operação</th><th>Origem</th><th>Versão</th><th>Arquivo</th><th>Tamanho</th><th>Duração</th><th>Integridade</th><th>Envio</th><th>Resultado</th></tr></thead><tbody id="history"></tbody></table></div>
 </section>
 <section class="panel tab-panel" data-tab="settings" hidden><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
-<dialog id="device-dialog">
+<dialog id="device-dialog" aria-labelledby="device-dialog-title">
 <form id="device-form">
-<h2>Equipamento</h2><input name="id" type="hidden">
-<div class="fields">
-<label>Nome<input name="name" maxlength="120" required></label>
+<h2 id="device-dialog-title">Adicionar equipamento</h2><input name="id" type="hidden">
+<p id="device-form-help" class="helper">Cadastre os dados usados para acessar e identificar o equipamento.</p>
+<fieldset class="form-section"><legend>Equipamento</legend><div class="fields">
+<label>Nome de exibição<input name="name" maxlength="120" required autocomplete="off" placeholder="Ex.: Borda principal"></label>
 <label>Tipo<select name="kind"><option value="routeros">MikroTik RouterOS</option><option value="dude">The Dude</option></select></label>
-<label>IP ou hostname<input name="host" maxlength="253" required></label><label>Porta SSH<input type="number" name="port" value="22" min="1" max="65535" required></label>
-<label>Usuário SSH<input name="user" maxlength="120" required></label><label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"></label>
-<label>Arquivo de identidade SSH<input name="key" maxlength="80"></label><label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"></label>
-<label>Chat ID individual<input name="chat" maxlength="25"></label><label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
+<label>IP ou hostname<input name="host" maxlength="253" required autocomplete="off" placeholder="192.0.2.10"></label>
+<label>Porta SSH<input type="number" name="port" value="22" min="1" max="65535" required inputmode="numeric"></label>
+<label>Usuário SSH<input name="user" maxlength="120" required autocomplete="username"></label>
+<label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"><small>Em branco ao editar: mantém a senha atual.</small></label>
+<label>Arquivo de identidade SSH (opcional)<input name="key" maxlength="80" autocomplete="off" placeholder="Nome instalado no servidor"></label>
+</div></fieldset>
+<details id="device-advanced"><summary>Telegram, agenda e retenção</summary>
+<fieldset class="form-section"><legend>Destino individual (opcional)</legend><div class="fields">
+<label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"><small>Em branco ao editar: mantém o token atual.</small></label>
+<label>Chat ID individual<input name="chat" maxlength="25" inputmode="numeric" placeholder="-1001234567890"></label>
+<label>Armazenamento<select name="mode"><option value="local">Só neste servidor</option><option value="telegram">Telegram (ZIP)</option><option value="both">Servidor e Telegram (ZIP)</option></select></label>
+</div></fieldset>
+<fieldset class="form-section"><legend>Agenda e retenção</legend><div class="fields">
 <label>Periodicidade<select name="frequency"><option value="manual">Manual</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="interval">Intervalo</option></select></label>
-<label>Dia (1 a 7 na semana, 1 a 31 no mês)<input type="number" name="day" value="1" min="1" max="31" required></label>
+<label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
+<label>Dia da semana (1–7) / dia do mês (1–31)<input type="number" name="day" value="1" min="1" max="31" required></label>
 <label>Intervalo (minutos)<input type="number" name="interval" value="60" min="15" max="10080" required></label>
-<label>Armazenamento<select name="mode"><option value="local">Local</option><option value="telegram">Telegram</option><option value="both">Local e Telegram</option></select></label>
-<label>Quantidade para retenção<input type="number" name="count" value="10" min="1" max="500" required></label>
+<label>Quantidade de backups<input type="number" name="count" value="10" min="1" max="500" required></label>
 <label>Dias de retenção<input type="number" name="days" value="30" min="1" max="3650" required></label>
-<label>Observações<textarea name="notes" maxlength="500"></textarea></label>
-<label class="checkbox"><input type="checkbox" name="enabled" checked> Ativo</label>
-</div>
-<p class="dialog-feedback" role="status"></p>
-<div class="actions"><button>Salvar</button><button type="button" data-close class="secondary">Cancelar</button></div>
+</div></fieldset>
+<label class="notes-label">Observações<textarea name="notes" maxlength="500" rows="3"></textarea></label>
+</details>
+<label class="checkbox enable-control"><input type="checkbox" name="enabled" checked> Ativar agendamento e permitir backups em lote</label>
+<p class="dialog-feedback" role="status" aria-live="polite"></p>
+<div class="actions"><button>Salvar equipamento</button><button type="button" data-close class="secondary">Cancelar</button></div>
 </form>
-</dialog>
+</dialog> # end device form.
 <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
 <h2 id="ssh-dialog-title">Teste SSH</h2>
 <p id="ssh-target"></p>

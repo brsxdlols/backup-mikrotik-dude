@@ -113,16 +113,32 @@ function edit(device) {
   const form = find("#device-form");
   form.reset();
   form.querySelector(".dialog-feedback").textContent = "";
+  form.dataset.deviceId = device?.id || "";
+  find("#device-dialog-title").textContent = device ? "Editar equipamento" : "Adicionar equipamento";
+  const help = find("#device-form-help");
+  help.textContent = device
+    ? "Deixe senha e token vazios para manter os valores guardados."
+    : "Cadastre o endereço e acesso SSH. Destino, horário e retenção ficam nas opções avançadas.";
+  const advanced = find("#device-advanced");
+  if (advanced) advanced.open = false;
   if (device) {
     for (const [key, value] of Object.entries(device)) {
       const field = form.elements.namedItem(key);
-      if (!field || key === "password" || key === "token") continue;
+      if (!field || key === "password" || key === "token" || key === "id") continue;
       if (field.type === "checkbox") field.checked = value;
       else field.value = value;
     }
   }
+  updateScheduleFields();
   find("#device-dialog").showModal();
 }
+function updateScheduleFields() {
+  const form = find("#device-form");
+  const frequency = form.elements.frequency.value;
+  form.elements.day.closest("label").hidden = !["weekly", "monthly"].includes(frequency);
+  form.elements.interval.closest("label").hidden = frequency !== "interval";
+}
+find("#device-form").elements.frequency.addEventListener("change", updateScheduleFields);
 function reveal(id) {
   revealId = id;
   revealGeneration += 1;
@@ -388,8 +404,8 @@ find("#device-form").onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const device = Object.fromEntries(new FormData(form));
-  const id = device.id;
-  delete device.id;
+  const id = form.dataset.deviceId || "";
+  delete device.id; // hidden ID is stored on the form dataset.
   device.enabled = form.elements.enabled.checked;
   try {
     await api("save", {id, device});

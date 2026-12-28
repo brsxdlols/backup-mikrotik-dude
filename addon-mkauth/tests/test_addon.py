@@ -200,6 +200,46 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
+    def test_device_form_payload_normalizes_and_keeps_existing_blank_secrets(self):
+        from cryptography.fernet import Fernet
+        self.file("credentials.key", Fernet.generate_key())
+        (self.root / "archives").mkdir()
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            device_id = "a" * 32 # stable fixture key.
+            initial = service.normalize(dict(name="Edge principal", kind="routeros", host="192.0.2.10",
+                port="2215", user="mkauth", password="secret-ssh", token="12345:abcdefghijklmnopqrst",
+                chat="-100123", frequency="weekly", day="2", time="03:15", interval="60",
+                mode="both", count="8", days="30", enabled=True))
+            with conn:
+                service.save(conn, device_id, initial)
+            edited = service.normalize(dict(name="Edge principal", kind="routeros", host="192.0.2.10",
+                port="2215", user="mkauth", password="", token="", chat="-100123",
+                frequency="weekly", day="3", time="04:20", interval="60", mode="both",
+                count="8", days="30", enabled=True))
+            with conn:
+                previous = service.read(conn.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone(), True)
+                for field in service.SECRET:
+                    edited[field] = edited[field] or previous[field]
+                service.save(conn, device_id, edited)
+            stored = service.read(conn.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone(), True)
+            self.assertEqual((stored["host"], stored["port"], stored["frequency"], stored["day"], stored["time"]),
+                             ("192.0.2.10", 2215, "weekly", 3, "04:20"))
+            self.assertEqual(stored["password"], "secret-ssh")
+            self.assertEqual(stored["token"], "12345:abcdefghijklmnopqrst")
+            self.assertNotIn("password", json.dumps(service.api(conn, {"action":"status"})))
+            with self.assertRaisesRegex(ValueError, "equipamento_duplicado"):
+                with conn:
+                    duplicate = service.normalize(dict(name="Duplicate", kind="routeros", host="192.0.2.10",
+                        port="2215", user="other", frequency="manual", enabled=False))
+                    service.api(conn, {"action":"save", "device":duplicate})
+
+    def test_invalid_device_form_values_are_rejected(self):
+        base = dict(name="Edge", kind="routeros", host="192.0.2.3", user="backup")
+        for update, error in (({"host":"bad host"}, "host_invalido"), ({"port":"0"}, "numero_invalido"),
+                              ({"kind":"unknown"}, "opcao_invalida"), ({"frequency":"weekly", "day":"8"}, "numero_invalido")):
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, error):
+                service.normalize(dict(base, **update))
+
     def test_batch_reports_new_and_already_queued_and_skips_quarantine(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())

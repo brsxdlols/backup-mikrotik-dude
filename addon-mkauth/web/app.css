@@ -41,7 +41,15 @@
 #backup-rede .badge.fail{background:#fde8e8;color:#b02020}
 #backup-rede .badge.none{background:#eef1f5;color:#5a6472}
 #backup-rede .device-cards{display:none}
-#backup-rede .device-card{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}
+#backup-rede .helper,#backup-rede small{color:#5a6878;font-size:13px}
+#backup-rede .form-section{border:1px solid var(--line);border-radius:8px;margin:12px 0;padding:12px;min-width:0}
+#backup-rede .form-section legend{font-weight:700;color:var(--navy);padding:0 5px}
+#backup-rede .notes-label{margin-top:12px}
+#backup-rede .enable-control{margin-top:14px;padding:10px;background:#eef4fb;border-radius:8px}
+#backup-rede #device-dialog form{max-height:min(78vh,760px);overflow:auto;padding:2px 4px}#backup-rede #device-dialog summary{cursor:pointer;font-weight:700;color:var(--navy);padding:10px 0}
+#backup-rede .dialog-feedback{color:#b02020;font-weight:600}
+#backup-rede .dialog-feedback:empty{display:none}
+@media (max-width:520px){#backup-rede #device-dialog{width:96vw;padding:12px}#backup-rede .form-section{padding:8px}#backup-rede #device-dialog .actions{position:sticky;bottom:-2px;background:#fff;padding:8px 0;border-top:1px solid var(--line)}}#backup-rede .device-card{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#fff}
 #backup-rede .device-card .title{font-weight:700;color:var(--navy)}
 #backup-rede .device-card .meta{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:8px 0;font-size:13px}
 #backup-rede .device-card .actions{margin-top:8px}
