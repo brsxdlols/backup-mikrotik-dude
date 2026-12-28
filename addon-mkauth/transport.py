@@ -225,13 +225,6 @@ def archive(client, device, version, work, preserve):
         raise BackupError(failures[0])
     if failures or status == "export_invalido":
         status = "parcial"
-    target = work / (name + ".zip")
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zipped:
-        for path in transferred:
-            zipped.write(path, path.name)
-    with zipfile.ZipFile(target) as zipped:
-        if zipped.testzip() is not None:
-            raise BackupError("integridade")
     try:
         identity_bytes = command(client, ":put [/system identity get name]", "identity")
         identity = identity_bytes.decode("utf-8", "replace") if isinstance(identity_bytes, bytes) else ""
@@ -240,6 +233,13 @@ def archive(client, device, version, work, preserve):
     except BackupError:
         pass
     timestamp = time.strftime("%Y%m%d-%H%M%S")
+    target = work / (name + ".zip")
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zipped:
+        for path in transferred:
+            zipped.write(path, device_name + "-" + timestamp + path.suffix)
+    with zipfile.ZipFile(target) as zipped:
+        if zipped.testzip() is not None:
+            raise BackupError("integridade") # validate renamed ZIP members.
     device["display_name"] = device_name
     device["archive_name"] = f"{device_name}-{timestamp}.zip"
     result = preserve(target) # saved and CRC-checked archive.

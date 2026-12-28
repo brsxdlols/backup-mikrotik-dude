@@ -346,8 +346,10 @@ class OperationTests(Workspace):
 
         saved = {}
         def preserve(path):
-            saved["crc"] = zipfile.ZipFile(path).testzip()
-            return path
+            with zipfile.ZipFile(path) as archive:
+                saved["crc"] = archive.testzip()
+                saved["names"] = sorted(archive.namelist())
+            return path # ZIP members verified below.
 
         with patch.multiple(transport, command=command_mock, download=download_mock,
                             sensitive_policy=Mock(return_value=True)):
@@ -359,6 +361,10 @@ class OperationTests(Workspace):
         self.assertEqual(Path(result.name).suffix, ".zip")
         self.assertGreater(len(commands), 0) # Original export commands still ran.
         self.assertEqual(status, "credenciais_nao_verificadas")
+        self.assertEqual(len(saved["names"]), 2) # RSC and native backup both retained.
+        self.assertTrue(all(name.startswith("CCR-BORDA-01-") for name in saved["names"]))
+        self.assertTrue(any(name.endswith(".backup") for name in saved["names"]))
+        self.assertTrue(any(name.endswith(".rsc") for name in saved["names"]))
         self.assertTrue(Path(result).name.startswith("mka-")) # archive function returns a private staging name; service persists the friendly target.
         self.assertEqual(device["display_name"], "CCR-BORDA-01")
         self.assertTrue(device["archive_name"].endswith(".zip"))
