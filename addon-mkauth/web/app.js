@@ -128,7 +128,7 @@ function edit(device) {
     ? "Deixe senha e token vazios para manter os valores guardados."
     : "Cadastre o endereço e acesso SSH. Destino, horário e retenção ficam nas opções avançadas.";
   const advanced = find("#device-advanced");
-  if (advanced) advanced.open = false;
+  if (advanced) advanced.open = true;
   if (device) {
     for (const [key, value] of Object.entries(device)) {
       const field = form.elements.namedItem(key);
@@ -138,15 +138,36 @@ function edit(device) {
     }
   }
   updateScheduleFields();
+  updateDeviceTelegramStatus();
   find("#device-dialog").showModal();
+}
+function updateDeviceTelegramStatus() {
+  const status = find("#device-telegram-status");
+  if (!status || !state) return;
+  const form = find("#device-form");
+  const individual = form.elements.token.value.trim() || form.elements.chat.value.trim();
+  if (individual) {
+    status.textContent = "Destino individual informado: os dados individuais substituem os globais correspondentes; qualquer campo individual vazio herda o valor global.";
+    return;
+  }
+  status.textContent = state.settings.token_set && state.settings.chat
+    ? "Telegram global configurado. Este equipamento herdará automaticamente o bot e o Chat ID globais."
+    : "Telegram global ainda não configurado neste addon. Configure-o na aba Telegram; não é preciso preencher destino individual aqui.";
 }
 function updateScheduleFields() {
   const form = find("#device-form");
+  if (state && !form.dataset.deviceId && !form.elements.token.value && !form.elements.chat.value) {
+    form.elements.mode.value = "both";
+  }
+  updateDeviceTelegramStatus();
+
   const frequency = form.elements.frequency.value;
   form.elements.day.closest("label").hidden = !["weekly", "monthly"].includes(frequency);
   form.elements.interval.closest("label").hidden = frequency !== "interval";
 }
 find("#device-form").elements.frequency.addEventListener("change", updateScheduleFields);
+find("#device-form").elements.token.addEventListener("input", updateDeviceTelegramStatus);
+find("#device-form").elements.chat.addEventListener("input", updateDeviceTelegramStatus);
 function reveal(id) {
   revealId = id;
   revealGeneration += 1;

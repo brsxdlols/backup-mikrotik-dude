@@ -117,7 +117,7 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css?v=panel-20261228-4">
+<link rel="stylesheet" href="app.css?v=panel-20261228-6">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
@@ -169,12 +169,13 @@ function escapeBackup($value) {
 <label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"><small>Em branco ao editar: mantém a senha atual.</small></label>
 <label>Arquivo de identidade SSH (opcional)<input name="key" maxlength="80" autocomplete="off" placeholder="Nome instalado no servidor"></label>
 </div></fieldset>
-<details id="device-advanced"><summary>Telegram, agenda e retenção</summary>
-<fieldset class="form-section"><legend>Destino individual (opcional)</legend><div class="fields">
-<label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"><small>Em branco ao editar: mantém o token atual.</small></label>
-<label>Chat ID individual<input name="chat" maxlength="25" inputmode="numeric" placeholder="-1001234567890"></label>
-<label>Armazenamento<select name="mode"><option value="local">Só neste servidor</option><option value="telegram">Telegram (ZIP)</option><option value="both">Servidor e Telegram (ZIP)</option></select></label>
-</div></fieldset>
+<details id="device-advanced" open><summary>Destino Telegram, agenda e retenção</summary>
+<fieldset class="form-section"><legend>Destino do backup</legend>
+<p class="helper">Por padrão, o equipamento usa automaticamente o Telegram global configurado nesta tela. Só preencha um destino individual se este equipamento precisar enviar para outro bot ou chat.</p><div class="fields">
+<label>Token individual (opcional)<input type="password" name="token" maxlength="180" autocomplete="new-password"><small>Deixe vazio para herdar o token global.</small></label>
+<label>Chat ID individual (opcional)<input name="chat" maxlength="25" inputmode="numeric" placeholder="Vazio = usar Chat ID global"></label>
+<label>Armazenamento<select name="mode"><option value="both">Servidor e Telegram (ZIP)</option><option value="telegram">Somente Telegram (ZIP)</option><option value="local">Só neste servidor</option></select></label>
+</div><p id="device-telegram-status" class="helper" role="status" aria-live="polite"></p></fieldset>
 <fieldset class="form-section"><legend>Agenda e retenção</legend><div class="fields">
 <label>Periodicidade<select name="frequency"><option value="manual">Manual</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="interval">Intervalo</option></select></label>
 <label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
@@ -219,6 +220,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=panel-20261228-4" defer></script>
+<script src="app.js?v=panel-20261228-5" defer></script>
 </body>
 </html>

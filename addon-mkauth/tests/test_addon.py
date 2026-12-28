@@ -200,6 +200,21 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
+    def test_global_telegram_destination_is_inherited_by_device(self):
+        from cryptography.fernet import Fernet
+        self.file("credentials.key", Fernet.generate_key())
+        (self.root / "archives").mkdir()
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            token = "12345:abcdefghijklmnopqrst"
+            with conn:
+                conn.execute("INSERT INTO settings VALUES(1,?,?)", (
+                    json.dumps(dict(chat="-100555", token_set=True, limit_mb=10240, history_days=120)),
+                    service.cipher().encrypt(json.dumps(dict(token=token)).encode())))
+            device = service.normalize(dict(name="Synthetic", kind="routeros", host="192.0.2.20",
+                user="test", frequency="manual", enabled=True, mode="both"))
+            self.assertEqual((device["token"], device["chat"]), ("", ""))
+            self.assertEqual(service.telegram_destination(conn, device), (token, "-100555"))
+
     def test_device_form_payload_normalizes_and_keeps_existing_blank_secrets(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())
