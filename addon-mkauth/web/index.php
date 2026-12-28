@@ -117,7 +117,7 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css?v=panel-20261228-6">
+<link rel="stylesheet" href="app.css?v=panel-20261228-7">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
