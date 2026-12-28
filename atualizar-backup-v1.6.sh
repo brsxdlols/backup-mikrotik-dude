@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 echo "=================================================="
 echo " BRUNO FONTES - NETWORK CONSULTING"
-echo " BACKUP MANAGER V1.6 - HOMOLOGACAO"
+echo " BACKUP MANAGER V1.7 - RSC + BACKUP BINARIO"
 echo "=================================================="
 [[ $(id -u) == 0 ]] || { echo "Execute como root."; exit 1; }
 for c in python3 sshpass ssh scp curl zip unzip; do command -v "$c" >/dev/null || { echo "Dependencia ausente: $c"; exit 1; }; done
@@ -13,7 +13,7 @@ from pathlib import Path
 p=Path('/etc/scripts/mkbkp.sh')
 if not p.is_file() or p.is_symlink(): sys.exit('Instalacao nao reconhecida.')
 s=p.read_text()
-if '# BACKUP MANAGER V1.6' in s: sys.exit('V1.6 ja instalada.')
+if '# BACKUP MANAGER V1.7' in s: sys.exit('V1.7 ja instalada.')
 legacy=bool(re.search(r'^MK_IP=',s,re.M))
 manager=bool(re.search(r'^USERSSH=',s,re.M) and 'backup-telegram.conf' in s)
 if '# BACKUP MANAGER V1.5' in s:
@@ -34,7 +34,7 @@ print('Perfil:', 'Legacy' if legacy else 'Backup Manager')
 if sys.argv[1]=='--check': print('Diagnostico OK; nada alterado. Use --apply para atualizar.'); sys.exit(0)
 if sys.argv[1]!='--apply': sys.exit('Opcao invalida.')
 new=r'''#!/bin/bash
-# BACKUP MANAGER V1.6
+# BACKUP MANAGER V1.7
 set -Eeuo pipefail
 umask 077
 IP="${1:-}"
@@ -90,9 +90,13 @@ for mode in "${MODES[@]}"; do
 done
 checked "/file remove [find where name=\"$RSC\"]" || true
 echo "💾 Gerando backup binário..."
-if checked "/system backup save name=\"$REMOTE\" dont-encrypt=yes" && download "$BIN"; then FILES+=("$BIN"); fi
+if checked "/system backup save name=\"$REMOTE\"" && download "$BIN"; then FILES+=("$BIN"); fi
 checked "/file remove [find where name=\"$BIN\"]" || true
-if (( ${#FILES[@]} == 0 )); then alert "❌ Falha de backup: $IDENTITY"; exit 1; fi
+if [[ " ${FILES[*]} " != *" $RSC "* || " ${FILES[*]} " != *" $BIN "* ]]; then
+ alert "❌ Falha de backup completo: $IDENTITY (RSC ou backup binário ausente)"
+ echo "❌ Backup incompleto: ambos .rsc e .backup são obrigatórios; Telegram não enviado."
+ exit 1
+fi
 cd "$D"
 if [[ "$COMPAC" == zip ]]; then
  ARCHIVE="$REMOTE.zip"
