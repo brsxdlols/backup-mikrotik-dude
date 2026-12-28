@@ -220,6 +220,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=panel-20261228-5" defer></script>
+<script src="app.js?v=panel-20261228-6" defer></script>
 </body>
 </html>

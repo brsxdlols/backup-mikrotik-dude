@@ -286,22 +286,25 @@ function render() {
     moreItems.push([device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")]);
     moreItems.push(["Remover", () => { if (window.confirm("Remover o cadastro de " + device.name + "?")) run("remove", {id, confirm: true}, "Equipamento removido."); }]);
     actions.append(moreMenu(moreItems));
-    // mobile card
-    const card = node("div", "");
-    card.className = "device-card";
-    const title = node("div", device.name + " · " + label(device.kind));
-    title.className = "title";
-    const meta = node("div", "");
-    meta.className = "meta";
-    meta.append(node("span", "Estado: " + statusText), node("span", "Backup: " + backupText),
-      node("span", "SSH: " + sshText), node("span", "Agendamento: " + schedule),
-      node("span", "Endereço: " + device.host + ":" + device.port));
-    const cardActions = node("div", "");
-    cardActions.className = "actions";
-    cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems)); // end card actions.
-    card.append(title, meta, cardActions);
-    cards.append(card);
+    // Build only one responsive representation so each device has one live action menu.
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      const card = node("div", "");
+      card.className = "device-card";
+      const title = node("div", device.name + " · " + label(device.kind));
+      title.className = "title";
+      const meta = node("div", "");
+      meta.className = "meta";
+      meta.append(node("span", "Estado: " + statusText), node("span", "Backup: " + backupText),
+        node("span", "SSH: " + sshText), node("span", "Agendamento: " + schedule),
+        node("span", "Endereço: " + device.host + ":" + device.port));
+      const cardActions = node("div", "");
+      cardActions.className = "actions";
+      cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems));
+      card.append(title, meta, cardActions);
+      cards.append(card);
+    }
   }
+  if (window.matchMedia("(max-width: 760px)").matches) body.replaceChildren();
   if (!filtered.length) { cells(body, ["Nenhum equipamento encontrado."]).firstChild.colSpan = 6; }
   if (!devices.length) cells(body, ["Nenhum equipamento cadastrado."]).firstChild.colSpan = 6;
   selectOptions(find("#history-device"), devices.map(device => [device.id, device.name]));
@@ -602,6 +605,7 @@ page.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () =>
   if (el) el.addEventListener("input", () => render());
   if (el) el.addEventListener("change", () => render());
 });
+window.addEventListener("resize", () => render());
 refresh().then(() => {
   const form = find("#telegram");
   form.elements.chat.value = state.settings.chat || "";
