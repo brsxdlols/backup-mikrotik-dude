@@ -82,7 +82,11 @@ function badge(textValue, kind) {
 function moreMenu(items) {
   const wrapper = node("div", "");
   wrapper.className = "menu";
-  const toggle = button("Mais ▾", () => wrapper.classList.toggle("open"));
+  const toggle = button("Mais ▾", () => {
+    const wasOpen = wrapper.classList.contains("open");
+    page.querySelectorAll(".menu.open").forEach(menu => menu.classList.remove("open"));
+    if (!wasOpen) wrapper.classList.add("open");
+  });
   toggle.className = "secondary";
   const panel = node("div", "");
   panel.className = "menu-panel";
