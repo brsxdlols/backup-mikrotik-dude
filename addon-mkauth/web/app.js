@@ -94,6 +94,16 @@ function moreMenu(items) {
   wrapper.append(toggle, panel);
   return wrapper;
 }
+document.addEventListener("click", event => {
+  if (!event.target.closest("#backup-rede .menu")) {
+    page.querySelectorAll(".menu.open").forEach(menu => menu.classList.remove("open"));
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    page.querySelectorAll(".menu.open").forEach(menu => menu.classList.remove("open"));
+  }
+});
 function selectOptions(element, values) {
   const previous = element.value;
   element.replaceChildren(new Option("Todos", ""), ...values.map(([id, name]) => new Option(name, id)));
