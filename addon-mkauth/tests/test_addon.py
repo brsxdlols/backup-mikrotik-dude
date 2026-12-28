@@ -331,13 +331,64 @@ class OperationTests(Workspace):
         for part in manifest["parts"]:
             self.assertTrue(part["size"] > 0)
 
+    def test_routeros_identity_controls_archive_name_and_caption_metadata(self):
+        client = object()
+        device = {"kind": "routeros", "user": "backup", "name": "IP-DO-CADASTRO"}
+        commands = []
+
+        def command_mock(_, script, error="geracao"):
+            commands.append(script)
+            if script == ":put [/system identity get name]":
+                return b"CCR-BORDA-01"
+
+        def download_mock(_, work, name):
+            return self.file(name, b"# RouterOS 6.49\n/interface\n")
+
+        saved = {}
+        def preserve(path):
+            saved["crc"] = zipfile.ZipFile(path).testzip()
+            return path
+
+        with patch.multiple(transport, command=command_mock, download=download_mock,
+                            sensitive_policy=Mock(return_value=True)):
+            result, status, _, _ = transport.archive(client, device, "6.49", self.root, preserve)
+        self.assertIsNone(saved["crc"])
+        self.assertEqual(device["display_name"], "CCR-BORDA-01")
+        self.assertTrue(device["archive_name"].startswith("CCR-BORDA-01-"))
+        self.assertTrue(device["archive_name"].endswith(".zip"))
+        self.assertEqual(Path(result.name).suffix, ".zip")
+        self.assertGreater(len(commands), 0) # Original export commands still ran.
+        self.assertEqual(status, "credenciais_nao_verificadas")
+        self.assertTrue(Path(result).name.startswith("mka-")) # archive function returns a private staging name; service persists the friendly target.
+        self.assertEqual(device["display_name"], "CCR-BORDA-01")
+        self.assertTrue(device["archive_name"].endswith(".zip"))
+        self.assertGreater(commands.index(":put [/system identity get name]"), commands.index(next(command for command in commands if command.startswith("/system backup save name=")))) # identity follows backup export.
+        self.assertGreater(commands.index(":put [/system identity get name]"), commands.index(next(command for command in commands if command.startswith("/system backup save name=")))) # identity follows artifact fetch.
+
+    def test_age_zip_is_decrypted_only_for_telegram_upload(self):
+        generator = shutil.which("age-keygen")
+        age_bin = shutil.which("age")
+        if not generator or not age_bin:
+            self.skipTest("age e age-keygen são necessários")
+        identity = self.root / "identity"
+        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        recipient = subprocess.check_output([generator, "-y", str(identity)]).decode().strip()
+        encrypted = self.root / "ROUTEROS-TESTE.zip.age"
+        plain = self.file("payload.zip", b"zip payload")
+        transport.age(plain, encrypted, "-r", recipient)
+        plain.unlink()
+        with patch.dict(os.environ, {"MKA_REDE_AGE": age_bin, "MKA_REDE_AGE_IDENTITY": str(identity)}), patch.object(telegram, "api") as send:
+            telegram.send_path("12345:synthetic", "-42", "teste", encrypted, "ROUTEROS-TESTE.zip")
+        self.assertEqual(send.call_args.args[2]["filename"], "ROUTEROS-TESTE.zip")
+        self.assertEqual(send.call_args.args[3].read_bytes(), b"zip payload")
+        self.assertTrue(encrypted.is_file())
+
     def test_age_round_trip_and_authentication(self):
         generator = shutil.which("age-keygen")
         if not generator or not shutil.which("age"):
             self.skipTest("age e age-keygen são necessários")
         identity = self.root / "identity"
-        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, check=True)
+        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         public = subprocess.check_output([generator, "-y", str(identity)])
         recipients = self.file("recipients", public)
         source = self.file("sample.txt", "backup sintético")

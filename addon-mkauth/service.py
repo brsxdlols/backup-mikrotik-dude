@@ -25,7 +25,7 @@ DATA = Path("/var/lib/mka-backup-rede")
 CONFIG = Path("/etc/mka-backup-rede")
 SECRET = ("password", "token")
 OPS = ("backup", "connection", "verify", "send", "telegram_test", "preview")
-ARCHIVE_NAME = re.compile(r"mka-[0-9a-f]{32}\.zip(?:\.age)?")
+ARCHIVE_NAME = re.compile(r"(?:mka-[0-9a-f]{32}|[A-Za-z0-9][A-Za-z0-9._-]{0,59})\.zip(?:\.age)?")
 VERSION = "0.1.0-rc.1"
 BRIDGE_PORT = 37641
 TOKEN = r"\d{5,20}:[A-Za-z0-9_-]{20,150}"
@@ -206,6 +206,7 @@ def telegram_destination(conn, device):
 def send_archive(conn, device, result, path):
     token, chat = telegram_destination(conn, device)
     stamp = dt.datetime.fromtimestamp(result["timestamp"])
+    display_name = result.get("device_name") or device["name"]
     size = f'{path.stat().st_size / 1024:.1f}'.replace(".", ",")
     credentials = (f'\n\n🔐 Credenciais: campos presentes ({result["fields"]}); completude não auditada'
                    if device["kind"] == "routeros" else "")
@@ -213,21 +214,16 @@ def send_archive(conn, device, result, path):
                "parcial": "⚠️ Backup parcial",
                "credenciais_nao_verificadas": "✅ RSC + backup binário gerados"}[result["status"]]
     device_type = "ROUTEROS" if device["kind"] == "routeros" else "THE DUDE"
-    caption = (f'💾 {device_type} - {device["name"]}\n\n'
+    document_name = result.get("document_name") or f"{display_name}-{stamp:%Y%m%d-%H%M%S}.zip"
+    caption = (f'💾 {device_type} - {display_name}\n\n'
                f'📅 Backup: {stamp:%d/%m/%Y}\n\n🕐 Horário: {stamp:%H:%M:%S}\n\n'
-               f'📦 Arquivo: {path.name}\n\n📊 Tamanho: {size} KB\n\n'
+               f'📦 Arquivo: {document_name}\n\n📊 Tamanho: {size} KB\n\n'
                f'⚙️ RouterOS: {result["version"]}\n\n{summary}{credentials}')
-    parts = telegram.split(path, DATA / "staging" / (path.stem + "-parts"))
-    total = len(parts)
-    if total == 1:
-        telegram.api(token, "sendDocument", {"chat_id": chat, "caption": caption}, path)
-        result["telegram_parts"] = 1
-        return
-    for index, part in enumerate(parts, 1):
-        part_caption = f"{caption}\n\n📦 Parte {index} de {total}: {part.name}"
-        telegram.api(token, "sendDocument", {"chat_id": chat, "caption": part_caption}, part)
-    result["telegram_parts"] = total
-    result["telegram_manifest"] = telegram.manifest(path, parts)
+    result["telegram_parts"] = telegram.send_path(token, chat, caption, path, document_name)
+    result["telegram_manifest"] = None
+    result["document_name"] = document_name
+    result["device_name"] = display_name
+    result["delivery_format"] = "zip"
 
 
 def checksum(path):
@@ -283,15 +279,14 @@ def operate(conn, key, operation, device):
         work.mkdir(mode=0o700)
 
         def preserve(path):
-            recipients = CONFIG / "recipients"
-            pending = work / (path.name + ".age") if recipients.is_file() else path
-            target = DATA / "archives" / pending.name
-            if pending != path:
-                transport.age(path, pending, "-R", recipients)
+            pending = path # local ZIP stays readable and Telegram accepts it directly.
+            archive_name = device.get("archive_name")
+            target = DATA / "archives" / archive_name if archive_name else DATA / "archives" / pending.name
             pending.chmod(0o600)
             with pending.open("rb") as stream:
                 os.fsync(stream.fileno())
-            os.replace(pending, target)
+            if pending != target:
+                os.replace(pending, target) # persist ZIP without forced age.
             directory = os.open(target.parent, os.O_RDONLY)
             try:
                 os.fsync(directory)
@@ -301,8 +296,11 @@ def operate(conn, key, operation, device):
 
         path, status, fields, warnings = transport.archive(client, device, version, work, preserve)
         shutil.rmtree(work)
-    result = dict(status=status, fields=fields, version=version, warnings=warnings, file=path.name, sha256=checksum(path),
-                  size=path.stat().st_size, timestamp=int(time.time()), integrity="crc_ok", delivery="local")
+    display_name = device.get("display_name") or device.get("name")
+    result = dict(status=status, fields=fields, version=version, warnings=warnings, file=path.name,
+                  device_name=display_name, document_name=path.name,
+                  sha256=checksum(path), size=path.stat().st_size, timestamp=int(time.time()),
+                  integrity="crc_ok", delivery="local") # save metadata after archive verification.
     if device["mode"] in ("both", "telegram"):
         try:
             send_archive(conn, device, result, path)

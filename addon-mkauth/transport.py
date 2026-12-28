@@ -187,6 +187,10 @@ def export_status(path):
 def archive(client, device, version, work, preserve):
     name = "mka-" + uuid.uuid4().hex
     status, count, failures = "gerado", 0, []
+    configured_name = device.get("name", "RouterOS")
+    device_name = configured_name if isinstance(configured_name, str) else "RouterOS"
+    device_name = re.sub(r"[^A-Za-z0-9._-]+", "-", device_name).strip(".-_")[:60] or "RouterOS"
+    # Remote artifact names remain conservative; display identity is read after exports.
     if device["kind"] == "dude":
         command(client, ":put [/dude get enabled]", "dude_incompativel")
         specs = [(".db", '/dude export-db backup-file="' + name + '.db"')]
@@ -228,7 +232,17 @@ def archive(client, device, version, work, preserve):
     with zipfile.ZipFile(target) as zipped:
         if zipped.testzip() is not None:
             raise BackupError("integridade")
-    result = preserve(target)
+    try:
+        identity_bytes = command(client, ":put [/system identity get name]", "identity")
+        identity = identity_bytes.decode("utf-8", "replace") if isinstance(identity_bytes, bytes) else ""
+        if identity.strip():
+            device_name = re.sub(r"[^A-Za-z0-9._-]+", "-", identity.strip()).strip(".-_")[:60] or device_name
+    except BackupError:
+        pass
+    timestamp = time.strftime("%Y%m%d-%H%M%S")
+    device["display_name"] = device_name
+    device["archive_name"] = f"{device_name}-{timestamp}.zip"
+    result = preserve(target) # saved and CRC-checked archive.
     for path in transferred:
         try:
             command(client, '/file remove [find where name="' + path.name + '"]', "limpeza_remota")
