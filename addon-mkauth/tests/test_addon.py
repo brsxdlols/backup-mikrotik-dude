@@ -233,6 +233,28 @@ class OperationTests(Workspace):
                         port="2215", user="other", frequency="manual", enabled=False))
                     service.api(conn, {"action":"save", "device":duplicate})
 
+    def test_saved_device_is_not_rolled_back_when_ssh_test_fails(self):
+        from cryptography.fernet import Fernet
+        (self.root / "archives").mkdir()
+        self.file("credentials.key", Fernet.generate_key())
+        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
+            device_id = "e" * 32
+            device = service.normalize(dict(name="Novo roteador", kind="routeros", host="192.0.2.44",
+                port="2215", user="backup", password="synthetic", frequency="manual", enabled=False)) # deterministic fixture.
+            with conn:
+                service.save(conn, device_id, device)
+            with conn:
+                queued = service.api(conn, {"action":"connection", "id":device_id, "actor":"tester"})
+            self.assertEqual(device_id, queued["id"]) # save remains independent of SSH outcome.
+            self.assertIsNotNone(conn.execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone())
+            self.assertEqual(conn.execute("SELECT operation,state FROM jobs WHERE id=?", (queued["job"],)).fetchone()["operation"], "connection")
+            with patch.dict(sys.modules, {"fcntl": Mock(LOCK_EX=1, LOCK_NB=2)}), patch("service.operate", side_effect=transport.BackupError("ssh_conexao")):
+                service.tick(conn, diagnostics_only=True)
+            row = conn.execute("SELECT operation,state,result FROM jobs WHERE id=?", (queued["job"],)).fetchone()
+            self.assertEqual((row["operation"], row["state"], json.loads(row["result"])["status"]),
+                             ("connection", "failed", "ssh_conexao"))
+            self.assertIsNotNone(conn.execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone()) # persisted.
+
     def test_invalid_device_form_values_are_rejected(self):
         base = dict(name="Edge", kind="routeros", host="192.0.2.3", user="backup")
         for update, error in (({"host":"bad host"}, "host_invalido"), ({"port":"0"}, "numero_invalido"),

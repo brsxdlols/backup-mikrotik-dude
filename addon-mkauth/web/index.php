@@ -193,7 +193,8 @@ function escapeBackup($value) {
 <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
 <h2 id="ssh-dialog-title">Teste SSH</h2>
 <p id="ssh-target"></p>
-<p id="ssh-result" role="status"></p>
+<p id="ssh-result" role="status" aria-live="polite"></p>
+<p id="ssh-next-step" class="helper"></p>
 <progress id="ssh-progress" aria-label="Andamento do teste SSH"></progress>
 <button id="ssh-inspect" class="secondary" type="button" hidden>Ver chave apresentada</button>
 <form id="ssh-renew" autocomplete="off" hidden>

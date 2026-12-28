@@ -30,7 +30,15 @@ const labels = {
   telegram_arquivo_sem_criptografia: "Este backup está disponível apenas no armazenamento local.",
   nenhum_equipamento_ativo_para_backup: "Nenhum equipamento está ativo no novo agendador.",
   chave_ssh_do_equipamento_pendente: "Chave SSH do equipamento ainda não validada.",
-  limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
+  limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos.",
+  equipamento_duplicado: "Já existe cadastro com este tipo, IP/hostname e porta SSH. Abra o cadastro existente para editar.",
+  equipamento_inexistente: "Este equipamento não está mais cadastrado. Atualize a lista.",
+  migracao_pendente: "Este cadastro está em migração. Valide-o antes de ativar ou agendar backups.",
+  host_invalido: "Confira o IP ou hostname. Não use espaços nem protocolo como https://.",
+  numero_invalido: "Confira a porta, o dia, o intervalo e os limites informados.",
+  horario_invalido: "Informe um horário válido entre 00:00 e 23:59.",
+  token_invalido: "O token do Telegram não parece válido. Confira o token do bot.",
+  chat_invalido: "O Chat ID deve conter apenas números e, opcionalmente, um sinal de menos."
 };
 const label = (value) => labels[value] || (value ? String(value).replaceAll("_", " ") : "—");
 const stamp = (value) => value ? new Date(value * 1000).toLocaleString("pt-BR", {timeZone: state.timezone || undefined}) : "—";
@@ -286,14 +294,18 @@ function render() {
 let sshGeneration = 0;
 let sshDevice;
 
-function sshProgress(message) {
+function sshProgress(message, nextStep = "Você pode fechar esta janela; o cadastro e o teste continuam no histórico.") {
   find("#ssh-result").textContent = message;
+  find("#ssh-next-step").textContent = nextStep;
+  find("#ssh-result").dataset.kind = "info";
   find("#ssh-progress").hidden = false;
-  find("#ssh-close").textContent = "Fechar";
+  find("#ssh-inspect").hidden = true;
+  find("#ssh-close").textContent = "Fechar e acompanhar depois";
 }
 
-function sshFinish(message, canInspect = false) {
+function sshFinish(message, canInspect = false, nextStep = "") {
   find("#ssh-result").textContent = message;
+  find("#ssh-next-step").textContent = nextStep;
   find("#ssh-progress").hidden = true;
   find("#ssh-inspect").hidden = !canInspect;
   find("#ssh-close").textContent = "Concluir";
@@ -303,28 +315,69 @@ function sshCurrent(generation) {
   return sshGeneration === generation && find("#ssh-dialog").open;
 }
 
-async function watchSsh(id, job, generation) {
-  for (let attempt = 0; attempt < 120 && sshCurrent(generation); attempt += 1) {
-    const test = await api("connection_status", {id, job});
-    if (!sshCurrent(generation)) return;
-    if (test.state === "done" || test.state === "failed") {
-      const status = test.result.status;
-      const keys = ["chave_ssh_do_equipamento_pendente", "ssh_chave_alterada"];
-      if (test.state === "done") {
-        sshFinish("Conexão SSH aprovada." + (test.result.version ? " RouterOS " + test.result.version + "." : ""));
-      } else {
-        sshFinish(label(status), keys.includes(status));
-      }
-      await refresh().catch(() => {});
-      return;
-    }
-    sshProgress(test.state === "running" ? "Testando a conexão com o equipamento…" : "Aguardando a vez na fila de testes…");
-    await new Promise(resolve => setTimeout(resolve, 1500));
+function sshMessage(test) {
+  const status = test?.result?.status;
+  const address = sshDevice.host + ":" + sshDevice.port;
+  if (test?.state === "done") {
+    return {
+      text: "Comunicação OK com " + address + "." + (test.result.version ? " Versão RouterOS " + test.result.version + "." : ""),
+      kind: "ok", inspect: false
+    };
   }
-  if (sshCurrent(generation)) sshFinish("O teste ainda não terminou. Consulte o histórico para acompanhar o resultado.");
+  const messages = {
+    chave_ssh_do_equipamento_pendente: ["O equipamento respondeu, mas ainda não confiamos na chave SSH apresentada. Verifique a impressão digital num console confiável do equipamento antes de continuar.", "warn", true],
+    ssh_chave_alterada: ["A chave SSH mudou desde a última validação. Não continue antes de confirmar a mudança num console confiável do equipamento.", "warn", true],
+    ssh_conexao: ["Não foi possível conectar a " + address + " após novas tentativas. Confira endereço, rota, firewall e porta SSH.", "fail", false],
+    ssh_autenticacao: ["O equipamento recusou a autenticação. Confira o usuário, a senha e se a conta permite SSH.", "fail", false],
+    ssh_negociacao: ["O equipamento respondeu, mas não foi possível negociar os algoritmos SSH. Confira a versão/configuração SSH do equipamento.", "fail", false],
+    ssh_chave_nao_obtida: ["Não foi possível ler a chave SSH apresentada. Confira se o serviço SSH está ativo e acessível.", "fail", false],
+    versao: ["A conexão SSH foi feita, mas não consegui confirmar a versão do RouterOS. Revise as permissões da conta.", "warn", false],
+    dude_incompativel: ["A conexão SSH respondeu, mas o comando de verificação do The Dude falhou. Confira pacote e permissões.", "fail", false]
+  };
+  const [textValue, kind, inspect] = messages[status] || [
+    "O teste SSH terminou sem identificar a causa com segurança (" + label(status || test?.state) + "). Veja o histórico ou tente novamente.",
+    "warn", false
+  ];
+  return {text: textValue, kind, inspect};
 }
 
-async function testSsh(device) {
+async function watchSsh(id, job, generation, phase = "salvo") {
+  let lastTest;
+  const phaseText = phase === "after-save" ? "Ao cadastrar" : "No teste manual"; // phase-specific operator guidance.
+  for (let attempt = 0; attempt < 120 && sshCurrent(generation); attempt += 1) {
+    try {
+      const test = await api("connection_status", {id, job});
+      lastTest = test;
+      if (!sshCurrent(generation)) return {state: "cancelled"};
+      if (test.state === "done" || test.state === "failed") {
+        const info = sshMessage(test);
+        sshFinish(info.text, info.inspect, info.inspect
+          ? "A conexão pode prosseguir somente depois de conferir a impressão digital por outra via. Se não reconhecer a chave, feche esta janela e fale com o responsável pela rede."
+          : info.kind === "ok" ? phaseText + ": o cadastro e a comunicação SSH foram confirmados. Se houver problema no backup, use a ação Backup agora."
+          : "O cadastro foi mantido. Corrija o item indicado, depois clique em Testar SSH; só considere pronto quando aparecer Comunicação OK.");
+        find("#ssh-result").dataset.kind = info.kind; // readable final state.
+        await refresh().catch(() => {});
+        return test;
+      }
+      sshProgress(test.state === "running" ? "Acessando o equipamento e verificando autenticação SSH…" : "Cadastro salvo. Aguardando o teste SSH na fila…",
+        "Você pode fechar esta janela; não clique em Salvar novamente. Consulte o resultado no Histórico."); // queue guidance.
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    } catch (error) {
+      if (!sshCurrent(generation)) return {state: "cancelled"};
+      sshProgress("O cadastro foi salvo, mas não consegui consultar o andamento do teste (" + (error.message || "sem resposta") + "). O resultado ainda não está confirmado.",
+        "Não cadastre de novo. Espere alguns segundos e consulte Histórico; se não houver teste SSH, clique em Testar SSH uma vez."); // avoid duplicate save.
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    }
+  }
+  const info = lastTest ? sshMessage(lastTest) : {text: "O cadastro foi salvo, mas não recebi a confirmação final do teste. O resultado do teste ainda é desconhecido.", kind: "warn", inspect: false};
+  if (sshCurrent(generation)) {
+    sshFinish(info.text, info.inspect, "Não salve novamente. Consulte Histórico; se não houver teste SSH, clique em Testar SSH uma vez.");
+    find("#ssh-result").dataset.kind = info.kind;
+  }
+  return lastTest || {state: "unknown"};
+}
+
+async function testSsh(device, options = {}) {
   sshDevice = device;
   const generation = ++sshGeneration;
   find("#ssh-target").textContent = device.name + " · " + device.host + " / " + device.port;
@@ -332,15 +385,22 @@ async function testSsh(device) {
   find("#ssh-renew").reset();
   find("#ssh-renew").hidden = true;
   find("#ssh-fingerprint").textContent = "";
-  sshProgress("Enfileirando o teste SSH…");
+  find("#ssh-result").dataset.kind = options.kind || "info";
+  sshProgress(options.message || "Preparando teste SSH…");
   find("#ssh-dialog").showModal();
   try {
-    const queued = await api("connection", {id: device.id});
-    await watchSsh(device.id, queued.job, generation);
+    let queued;
+    if (options.job) queued = {job: options.job};
+    else queued = await api("connection", {id: device.id});
+    return await watchSsh(device.id, queued.job, generation, options.phase || "manual");
   } catch (error) {
-    if (sshCurrent(generation)) sshFinish(error.message);
+    if (sshCurrent(generation)) {
+      sshFinish("Não consegui iniciar o teste SSH: " + (error.message || "falha sem detalhe") + ". O cadastro pode estar salvo; atualize a lista e confira o histórico antes de tentar novamente.");
+      find("#ssh-result").dataset.kind = "fail";
+    }
+    return {state: "failed", result: {status: error.message || "falha"}};
   }
-}
+} // end SSH test handlers.
 
 find("#ssh-inspect").onclick = async () => {
   const generation = sshGeneration;
@@ -416,19 +476,35 @@ find("#reorganize").onclick = () => {
 find("#device-form").onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
+  const submit = form.querySelector('button[type="submit"],button:not([type])');
+  const feedbackInDialog = find("#device-form .dialog-feedback");
   const device = Object.fromEntries(new FormData(form));
   const id = form.dataset.deviceId || "";
-  delete device.id; // hidden ID is stored on the form dataset.
+  delete device.id;
   device.enabled = form.elements.enabled.checked;
+  submit.disabled = true;
+  feedbackInDialog.textContent = "Validando os dados e salvando o cadastro…";
+  feedbackInDialog.dataset.kind = "info";
+  let saved;
   try {
-    await api("save", {id, device});
-    form.reset();
-    find("#device-dialog").close();
-    feedback.textContent = "Equipamento salvo.";
-    await refresh();
+    saved = await api("save", {id, device});
   } catch (error) {
-    report(error, find("#device-form .dialog-feedback"));
+    feedbackInDialog.textContent = "Não consegui salvar: " + (error.message || "erro sem detalhe") + ". Confira os campos e tente de novo.";
+    feedbackInDialog.dataset.kind = "fail";
+    submit.disabled = false;
+    return;
   }
+  const savedDevice = {...device, id: saved.id, migration_pending: false};
+  form.reset();
+  form.dataset.deviceId = "";
+  find("#device-dialog").close();
+  feedback.textContent = "Cadastro salvo. Vou testar a comunicação SSH agora; o resultado aparecerá na janela de teste.";
+  const latest = await refresh().catch(error => {
+    feedback.textContent = "Cadastro salvo. Não consegui atualizar a lista agora (" + (error.message || "sem resposta") + "); vou testar a comunicação com os dados cadastrados.";
+    return null;
+  });
+  const normalizedDevice = latest?.devices.find(item => item.id === saved.id) || savedDevice;
+  await testSsh(normalizedDevice, {phase: "after-save", message: "Cadastro salvo. Enfileirando o teste de comunicação SSH…"}); // save succeeded before the test begins.
 };
 find("#telegram").onsubmit = async event => {
   event.preventDefault();
