@@ -19,7 +19,8 @@
 #backup-rede .secondary{background:#fff;color:var(--navy);border-color:#a8bbd2}
 #backup-rede button:disabled{opacity:.55;cursor:default}
 #backup-rede :focus-visible{outline:3px solid #e99d2b;outline-offset:2px}
-#backup-rede .scroll{overflow-x:auto;overflow-y:visible}
+#backup-rede .scroll{overflow:auto}
+#backup-rede .device-list{overflow:visible;max-height:none}
 #backup-rede table{border-collapse:collapse;width:100%;text-align:left}
 #backup-rede th,#backup-rede td{padding:9px;border-bottom:1px solid var(--line);vertical-align:top}
 #backup-rede th{background:#eef4fb;white-space:nowrap}
@@ -59,11 +60,12 @@
 #backup-rede .device-card .meta{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:8px 0;font-size:13px}
 #backup-rede .device-card .actions{margin-top:8px}
 #backup-rede .menu{position:relative;display:inline-block}
-#backup-rede .menu-panel{position:absolute;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;display:none;flex-direction:column;gap:4px;z-index:200;min-width:160px;max-height:min(60vh,420px);overflow-y:auto;box-shadow:0 8px 24px #14274733}
-#backup-rede .menu.open .menu-panel{top:auto;bottom:100%;margin-bottom:4px}
-#backup-rede tr:first-child .menu.open .menu-panel{top:100%;bottom:auto;margin:4px 0 0}
+#backup-rede .menu-panel{position:absolute;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;display:none;flex-direction:column;gap:4px;z-index:200;min-width:160px;box-shadow:0 8px 24px #14274733}
 #backup-rede .menu.open .menu-panel{display:flex}
 #backup-rede .menu-panel button{background:#fff;color:var(--navy);border:1px solid #a8bbd2;text-align:left}
+#backup-rede .device-list{overflow:visible;max-height:none}
+#backup-rede .device-list .menu-panel{top:auto;bottom:100%;margin-bottom:4px}
+#backup-rede .device-list tr:first-child .menu-panel{top:100%;bottom:auto;margin:4px 0 0}
 @media (max-width:760px){
   #backup-rede .scroll table{display:none}
   #backup-rede .device-cards{display:block}

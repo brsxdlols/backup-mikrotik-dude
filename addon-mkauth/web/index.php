@@ -117,7 +117,7 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css?v=panel-20261228-7">
+<link rel="stylesheet" href="app.css?v=panel-20261228-8">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
@@ -140,7 +140,7 @@ function escapeBackup($value) {
 <div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary" aria-describedby="backup-all-help" disabled>Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
 <p id="backup-all-help">Carregando disponibilidade dos backups…</p>
 <div class="filters"><input id="device-search" placeholder="Buscar por nome ou IP…" aria-label="Buscar equipamento"><select id="device-type"><option value="">Tipo</option><option value="routeros">MikroTik</option><option value="dude">The Dude</option></select><select id="device-state"><option value="">Situação</option><option value="active">Ativo</option><option value="migration">Migração pendente</option><option value="disabled">Desativado</option></select></div>
-<div class="scroll"><table><thead><tr><th>Estado</th><th>Equipamento</th><th>Último backup</th><th>Último SSH</th><th>Agendamento</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
+<div class="device-list"><table><thead><tr><th>Estado</th><th>Equipamento</th><th>Último backup</th><th>Último SSH</th><th>Agendamento</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
 <div id="device-cards" class="device-cards"></div>
 </section>
 <section class="panel tab-panel" data-tab="telegram" hidden><h2>Integração Telegram</h2>
