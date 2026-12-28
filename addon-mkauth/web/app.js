@@ -224,7 +224,19 @@ function render() {
     const schedule = device.frequency === "manual" ? "Manual" : label(device.frequency) + " · " + device.time;
     const statusKind = device.migration_pending ? "none" : (device.enabled ? "ok" : "warn");
     const statusText = device.migration_pending ? "Migração pendente" : (device.enabled ? "Ativo" : "Desativado");
-    const row = cells(body, [badge(statusText, statusKind), device.name, "—", "—", schedule]);
+    const latestBackup = jobs.find(job => job.device === device.id);
+    const backupText = latestBackup?.result?.file
+      ? label(latestBackup.result.status) + " · " + stamp(latestBackup.finished || latestBackup.created)
+      : (device.migration_pending ? "Histórico indisponível · cadastro importado" : "Sem backup registrado");
+    const sshJobs = state.jobs.filter(job => job.device === device.id && job.operation === "connection");
+    const latestSsh = sshJobs[0];
+    const sshText = latestSsh
+      ? (latestSsh.state === "done" ? "SSH OK" : latestSsh.state === "failed" ? label(latestSsh.result.status) : label(latestSsh.state)) + " · " + stamp(latestSsh.finished || latestSsh.created)
+      : "Sem teste SSH"; // latest evidence per device.
+    const row = body.insertRow();
+    const statusCell = row.insertCell();
+    statusCell.append(badge(statusText, statusKind));
+    [device.name, backupText, sshText, schedule].forEach(value => { row.insertCell().textContent = value; });
     const actions = row.insertCell();
     actions.className = "actions";
     const id = device.id;
@@ -248,11 +260,12 @@ function render() {
     title.className = "title";
     const meta = node("div", "");
     meta.className = "meta";
-    meta.append(node("span", "Estado: " + statusText), node("span", "Agendamento: " + schedule),
+    meta.append(node("span", "Estado: " + statusText), node("span", "Backup: " + backupText),
+      node("span", "SSH: " + sshText), node("span", "Agendamento: " + schedule),
       node("span", "Endereço: " + device.host + ":" + device.port));
     const cardActions = node("div", "");
     cardActions.className = "actions";
-    cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems));
+    cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems)); // end card actions.
     card.append(title, meta, cardActions);
     cards.append(card);
   }
@@ -265,7 +278,7 @@ function render() {
   diagnostics.replaceChildren();
   Object.entries({"Versão do addon": state.version, "Worker": scheduler, "Banco de dados": "SQLite acessível",
     "Espaço livre": size(state.disk_free), "Chaves de host SSH": state.known_hosts ? "Arquivo presente" : "Arquivo ausente",
-    "Formato dos backups": state.recovery ? "ZIP cifrado" : "ZIP de armazenamento local",
+    "Formato dos backups": "ZIP aberto (descompactável)",
     "Migração pendente": devices.filter(device => device.migration_pending).length
   }).forEach(([key, value]) => diagnostics.append(node("dt", key), node("dd", value)));
   showHistory();

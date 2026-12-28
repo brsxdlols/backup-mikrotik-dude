@@ -117,7 +117,7 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css?v=batch-readiness">
+<link rel="stylesheet" href="app.css?v=panel-20261228-4">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
@@ -189,7 +189,7 @@ function escapeBackup($value) {
 <p class="dialog-feedback" role="status" aria-live="polite"></p>
 <div class="actions"><button>Salvar equipamento</button><button type="button" data-close class="secondary">Cancelar</button></div>
 </form>
-</dialog> # end device form.
+</dialog>
 <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
 <h2 id="ssh-dialog-title">Teste SSH</h2>
 <p id="ssh-target"></p>
@@ -218,6 +218,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=ssh-credentials" defer></script>
+<script src="app.js?v=panel-20261228-4" defer></script>
 </body>
 </html>
