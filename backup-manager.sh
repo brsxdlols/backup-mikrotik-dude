@@ -13,7 +13,24 @@ if [[ -e /opt/backup-manager-v3 || -L /opt/backup-manager-v3 ]]; then
 fi
 if [[ -L "$P" ]]; then echo "Script simbolico desconhecido. Abortando."; exit 1; fi
 if [[ -f "$P" ]] && grep -q '^# BACKUP MANAGER V1.6$' "$P"; then
- echo "V1.6 ja instalada. Nada alterado."; exit 0
+ MANAGER=/etc/scripts/backup-manager.sh
+ ENTRYPOINT=/usr/local/bin/bkp
+ if [[ ! -f "$MANAGER" || -L "$MANAGER" || ! -x "$MANAGER" ]]; then
+  echo "V1.6 detectada, mas o menu instalado nao foi encontrado em $MANAGER. Nada alterado." >&2
+  exit 1
+ fi
+ if [[ -L "$ENTRYPOINT" && "$(readlink -f -- "$ENTRYPOINT" 2>/dev/null || true)" == "$(readlink -f -- "$MANAGER")" ]]; then
+  echo "V1.6 detectada; o atalho bkp ja aponta para o menu. Nada alterado."
+  exit 0
+ fi
+ if [[ -e "$ENTRYPOINT" || -L "$ENTRYPOINT" ]]; then
+  echo "V1.6 detectada, mas $ENTRYPOINT ja existe e nao aponta para o menu esperado. Nada alterado." >&2
+  exit 1
+ fi
+ install -d -o root -g root -m 755 /usr/local/bin
+ ln -s -- "$MANAGER" "$ENTRYPOINT"
+ echo "V1.6 preservada; atalho bkp restaurado em $ENTRYPOINT -> $MANAGER."
+ exit 0
 fi
 D=$(mktemp -d)
 trap 'rm -rf -- "$D"' EXIT
