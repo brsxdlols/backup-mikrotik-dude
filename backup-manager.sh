@@ -48,3 +48,4 @@ else
  bash -n "$D/install.sh"
  bash "$D/install.sh"
 fi
+# V1.6 repair exits above before any routine or cron changes.
