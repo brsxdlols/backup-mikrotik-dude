@@ -24,7 +24,7 @@ if [[ -f "$P" ]] && grep -q '^# BACKUP MANAGER V1.6$' "$P"; then
   MENU_TMP=$(mktemp)
   trap 'rm -f -- "$MENU_TMP"' EXIT
   awk '
-   $0 == "cat <<\047MANAGER_EOF\047 > \"$TMPDIR/backup-manager.sh\"" { menu=1; next }
+   /cat <<\047MANAGER_EOF\047 > .*backup-manager.sh/ { menu=1; next }
    menu && $0 == "MANAGER_EOF" { found=1; exit }
    menu { print }
    END { if (!found) exit 1 }
