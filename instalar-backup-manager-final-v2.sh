@@ -111,7 +111,7 @@ trap 'rm -rf "$TMPDIR"' EXIT
 
 cat <<'MK_EOF' > "$TMPDIR/mkbkp.sh"
 #!/bin/bash
-# BACKUP MANAGER V1.6
+# BACKUP MANAGER V1.7
 set -Eeuo pipefail
 umask 077
 IP="${1:-}"
@@ -168,9 +168,13 @@ for mode in "${MODES[@]}"; do
 done
 checked "/file remove [find where name=\"$RSC\"]" || true
 echo "💾 Gerando backup binário..."
-if checked "/system backup save name=\"$REMOTE\" dont-encrypt=yes" && download "$BIN"; then FILES+=("$BIN"); fi
+if checked "/system backup save name=\"$REMOTE\"" && download "$BIN"; then FILES+=("$BIN"); fi
 checked "/file remove [find where name=\"$BIN\"]" || true
-if (( ${#FILES[@]} == 0 )); then alert "❌ Falha de backup: $IDENTITY"; exit 1; fi
+if [[ " ${FILES[*]} " != *" $RSC "* || " ${FILES[*]} " != *" $BIN "* ]]; then
+ alert "❌ Falha de backup completo: $IDENTITY (RSC ou backup binário ausente)"
+ echo "❌ Backup incompleto: ambos .rsc e .backup são obrigatórios; Telegram não enviado."
+ exit 1
+fi
 cd "$D"
 if [[ "$COMPAC" == zip ]]; then
  ARCHIVE="$REMOTE.zip"
