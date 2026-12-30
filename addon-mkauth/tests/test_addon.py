@@ -200,68 +200,6 @@ class TransportTests(Workspace):
 
 
 class OperationTests(Workspace):
-    def test_device_form_payload_normalizes_and_keeps_existing_blank_secrets(self):
-        from cryptography.fernet import Fernet
-        self.file("credentials.key", Fernet.generate_key())
-        (self.root / "archives").mkdir()
-        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
-            device_id = "a" * 32 # stable fixture key.
-            initial = service.normalize(dict(name="Edge principal", kind="routeros", host="192.0.2.10",
-                port="2215", user="mkauth", password="secret-ssh", token="12345:abcdefghijklmnopqrst",
-                chat="-100123", frequency="weekly", day="2", time="03:15", interval="60",
-                mode="both", count="8", days="30", enabled=True))
-            with conn:
-                service.save(conn, device_id, initial)
-            edited = service.normalize(dict(name="Edge principal", kind="routeros", host="192.0.2.10",
-                port="2215", user="mkauth", password="", token="", chat="-100123",
-                frequency="weekly", day="3", time="04:20", interval="60", mode="both",
-                count="8", days="30", enabled=True))
-            with conn:
-                previous = service.read(conn.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone(), True)
-                for field in service.SECRET:
-                    edited[field] = edited[field] or previous[field]
-                service.save(conn, device_id, edited)
-            stored = service.read(conn.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone(), True)
-            self.assertEqual((stored["host"], stored["port"], stored["frequency"], stored["day"], stored["time"]),
-                             ("192.0.2.10", 2215, "weekly", 3, "04:20"))
-            self.assertEqual(stored["password"], "secret-ssh")
-            self.assertEqual(stored["token"], "12345:abcdefghijklmnopqrst")
-            self.assertNotIn("password", json.dumps(service.api(conn, {"action":"status"})))
-            with self.assertRaisesRegex(ValueError, "equipamento_duplicado"):
-                with conn:
-                    duplicate = service.normalize(dict(name="Duplicate", kind="routeros", host="192.0.2.10",
-                        port="2215", user="other", frequency="manual", enabled=False))
-                    service.api(conn, {"action":"save", "device":duplicate})
-
-    def test_saved_device_is_not_rolled_back_when_ssh_test_fails(self):
-        from cryptography.fernet import Fernet
-        (self.root / "archives").mkdir()
-        self.file("credentials.key", Fernet.generate_key())
-        with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
-            device_id = "e" * 32
-            device = service.normalize(dict(name="Novo roteador", kind="routeros", host="192.0.2.44",
-                port="2215", user="backup", password="synthetic", frequency="manual", enabled=False)) # deterministic fixture.
-            with conn:
-                service.save(conn, device_id, device)
-            with conn:
-                queued = service.api(conn, {"action":"connection", "id":device_id, "actor":"tester"})
-            self.assertEqual(device_id, queued["id"]) # save remains independent of SSH outcome.
-            self.assertIsNotNone(conn.execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone())
-            self.assertEqual(conn.execute("SELECT operation,state FROM jobs WHERE id=?", (queued["job"],)).fetchone()["operation"], "connection")
-            with patch.dict(sys.modules, {"fcntl": Mock(LOCK_EX=1, LOCK_NB=2)}), patch("service.operate", side_effect=transport.BackupError("ssh_conexao")):
-                service.tick(conn, diagnostics_only=True)
-            row = conn.execute("SELECT operation,state,result FROM jobs WHERE id=?", (queued["job"],)).fetchone()
-            self.assertEqual((row["operation"], row["state"], json.loads(row["result"])["status"]),
-                             ("connection", "failed", "ssh_conexao"))
-            self.assertIsNotNone(conn.execute("SELECT id FROM devices WHERE id=?", (device_id,)).fetchone()) # persisted.
-
-    def test_invalid_device_form_values_are_rejected(self):
-        base = dict(name="Edge", kind="routeros", host="192.0.2.3", user="backup")
-        for update, error in (({"host":"bad host"}, "host_invalido"), ({"port":"0"}, "numero_invalido"),
-                              ({"kind":"unknown"}, "opcao_invalida"), ({"frequency":"weekly", "day":"8"}, "numero_invalido")):
-            with self.subTest(update=update), self.assertRaisesRegex(ValueError, error):
-                service.normalize(dict(base, **update))
-
     def test_batch_reports_new_and_already_queued_and_skips_quarantine(self):
         from cryptography.fernet import Fernet
         self.file("credentials.key", Fernet.generate_key())
@@ -336,7 +274,7 @@ class OperationTests(Workspace):
                 self.assertIn("Falha", send.call_args_list[0].args[2]["text"])
                 self.assertIn("voltou", send.call_args_list[1].args[2]["text"])
 
-    def test_plain_zip_can_be_sent_to_telegram(self):
+    def test_plain_zip_is_kept_local_even_for_telegram_destination(self):
         archive = self.file("archives/mka-" + "c" * 32 + ".zip", b"synthetic ZIP")
         (self.root / "staging").mkdir()
         with patch.multiple(service, DATA=self.root, CONFIG=self.root), contextlib.closing(service.db()) as conn:
@@ -344,8 +282,11 @@ class OperationTests(Workspace):
                                 probe=Mock(return_value="7.12"), archive=Mock(return_value=(archive, "gerado", 0, []))):
                 with patch("service.send_archive") as send:
                     result = service.operate(conn, "a" * 32, "backup", dict(key="", mode="telegram"))
-            self.assertEqual(result["delivery"], "enviado")
+            send.assert_not_called()
+            self.assertEqual(result["delivery"], "local")
             self.assertTrue(archive.is_file())
+            with self.assertRaisesRegex(transport.BackupError, "telegram_arquivo_sem_criptografia"):
+                service.send_archive(conn, {}, result, archive)
 
     def test_telegram_failure_preserves_age_file_and_records_status(self):
         archive = self.file("archives/mka-" + "a" * 32 + ".zip.age", b"mock encrypted payload")
@@ -379,84 +320,13 @@ class OperationTests(Workspace):
         self.assertEqual(service.slot(device, dt.datetime(2026, 12, 3, 6, 31)), "2026-12-03")
         self.assertIsNone(service.slot(device, dt.datetime(2026, 12, 4, 6, 31)))
 
-    def test_multipart_split_manifest_and_sha(self):
-        source = self.file("big.bin", "x" * 100000)
-        with patch.object(telegram, "MAX_SINGLE", 1000):
-            parts = telegram.split(source, self.root / "parts", part_size=30000)
-        self.assertEqual(len(parts), 4)
-        self.assertEqual(sum(part.stat().st_size for part in parts), source.stat().st_size)
-        manifest = telegram.manifest(source, parts)
-        self.assertEqual(manifest["size"], source.stat().st_size)
-        self.assertEqual(len(manifest["parts"]), 4)
-        import hashlib
-        self.assertEqual(manifest["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
-        for part in manifest["parts"]:
-            self.assertTrue(part["size"] > 0)
-
-    def test_routeros_identity_controls_archive_name_and_caption_metadata(self):
-        client = object()
-        device = {"kind": "routeros", "user": "backup", "name": "IP-DO-CADASTRO"}
-        commands = []
-
-        def command_mock(_, script, error="geracao"):
-            commands.append(script)
-            if script == ":put [/system identity get name]":
-                return b"CCR-BORDA-01"
-
-        def download_mock(_, work, name):
-            return self.file(name, b"# RouterOS 6.49\n/interface\n")
-
-        saved = {}
-        def preserve(path):
-            with zipfile.ZipFile(path) as archive:
-                saved["crc"] = archive.testzip()
-                saved["names"] = sorted(archive.namelist())
-            return path # ZIP members verified below.
-
-        with patch.multiple(transport, command=command_mock, download=download_mock,
-                            sensitive_policy=Mock(return_value=True)):
-            result, status, _, _ = transport.archive(client, device, "6.49", self.root, preserve)
-        self.assertIsNone(saved["crc"])
-        self.assertEqual(device["display_name"], "CCR-BORDA-01")
-        self.assertTrue(device["archive_name"].startswith("CCR-BORDA-01-"))
-        self.assertTrue(device["archive_name"].endswith(".zip"))
-        self.assertEqual(Path(result.name).suffix, ".zip")
-        self.assertGreater(len(commands), 0) # Original export commands still ran.
-        self.assertEqual(status, "credenciais_nao_verificadas")
-        self.assertEqual(len(saved["names"]), 2) # RSC and native backup both retained.
-        self.assertTrue(all(name.startswith("CCR-BORDA-01-") for name in saved["names"]))
-        self.assertTrue(any(name.endswith(".backup") for name in saved["names"]))
-        self.assertTrue(any(name.endswith(".rsc") for name in saved["names"]))
-        self.assertTrue(Path(result).name.startswith("mka-")) # archive function returns a private staging name; service persists the friendly target.
-        self.assertEqual(device["display_name"], "CCR-BORDA-01")
-        self.assertTrue(device["archive_name"].endswith(".zip"))
-        self.assertGreater(commands.index(":put [/system identity get name]"), commands.index(next(command for command in commands if command.startswith("/system backup save name=")))) # identity follows backup export.
-        self.assertGreater(commands.index(":put [/system identity get name]"), commands.index(next(command for command in commands if command.startswith("/system backup save name=")))) # identity follows artifact fetch.
-
-    def test_age_zip_is_decrypted_only_for_telegram_upload(self):
-        generator = shutil.which("age-keygen")
-        age_bin = shutil.which("age")
-        if not generator or not age_bin:
-            self.skipTest("age e age-keygen são necessários")
-        identity = self.root / "identity"
-        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-        recipient = subprocess.check_output([generator, "-y", str(identity)]).decode().strip()
-        encrypted = self.root / "ROUTEROS-TESTE.zip.age"
-        plain = self.file("payload.zip", b"zip payload")
-        transport.age(plain, encrypted, "-r", recipient)
-        plain.unlink()
-        with patch.dict(os.environ, {"MKA_REDE_AGE": age_bin, "MKA_REDE_AGE_IDENTITY": str(identity)}), patch.object(telegram, "api") as send:
-            telegram.send_path("12345:synthetic", "-42", "teste", encrypted, "ROUTEROS-TESTE.zip")
-        self.assertEqual(send.call_args.args[2]["filename"], "ROUTEROS-TESTE.zip")
-        self.assertEqual(send.call_args.args[3].read_bytes(), b"zip payload")
-        self.assertTrue(encrypted.is_file())
-
     def test_age_round_trip_and_authentication(self):
         generator = shutil.which("age-keygen")
         if not generator or not shutil.which("age"):
             self.skipTest("age e age-keygen são necessários")
         identity = self.root / "identity"
-        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        subprocess.run([generator, "-o", str(identity)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=True)
         public = subprocess.check_output([generator, "-y", str(identity)])
         recipients = self.file("recipients", public)
         source = self.file("sample.txt", "backup sintético")

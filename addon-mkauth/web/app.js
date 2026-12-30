@@ -30,15 +30,7 @@ const labels = {
   telegram_arquivo_sem_criptografia: "Este backup está disponível apenas no armazenamento local.",
   nenhum_equipamento_ativo_para_backup: "Nenhum equipamento está ativo no novo agendador.",
   chave_ssh_do_equipamento_pendente: "Chave SSH do equipamento ainda não validada.",
-  limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos.",
-  equipamento_duplicado: "Já existe cadastro com este tipo, IP/hostname e porta SSH. Abra o cadastro existente para editar.",
-  equipamento_inexistente: "Este equipamento não está mais cadastrado. Atualize a lista.",
-  migracao_pendente: "Este cadastro está em migração. Valide-o antes de ativar ou agendar backups.",
-  host_invalido: "Confira o IP ou hostname. Não use espaços nem protocolo como https://.",
-  numero_invalido: "Confira a porta, o dia, o intervalo e os limites informados.",
-  horario_invalido: "Informe um horário válido entre 00:00 e 23:59.",
-  token_invalido: "O token do Telegram não parece válido. Confira o token do bot.",
-  chat_invalido: "O Chat ID deve conter apenas números e, opcionalmente, um sinal de menos."
+  limite_de_tentativas: "Limite de tentativas atingido. Aguarde cinco minutos."
 };
 const label = (value) => labels[value] || (value ? String(value).replaceAll("_", " ") : "—");
 const stamp = (value) => value ? new Date(value * 1000).toLocaleString("pt-BR", {timeZone: state.timezone || undefined}) : "—";
@@ -67,28 +59,12 @@ function cells(parent, values) {
   values.forEach(value => { row.insertCell().textContent = value; });
   return row;
 }
-function button(name, click, primary = false) {
+function button(name, click) {
   const element = node("button", name);
   element.type = "button";
-  if (!primary) element.className = "secondary";
+  element.className = "secondary";
   element.addEventListener("click", click);
   return element;
-}
-function badge(textValue, kind) {
-  const element = node("span", textValue);
-  element.className = "badge " + kind;
-  return element;
-}
-function moreMenu(items) {
-  const wrapper = node("div", "");
-  wrapper.className = "menu";
-  const toggle = button("Mais ▾", () => wrapper.classList.toggle("open"));
-  toggle.className = "secondary";
-  const panel = node("div", "");
-  panel.className = "menu-panel";
-  items.forEach(([name, click]) => panel.append(button(name, () => { wrapper.classList.remove("open"); click(); })));
-  wrapper.append(toggle, panel);
-  return wrapper;
 }
 function selectOptions(element, values) {
   const previous = element.value;
@@ -121,32 +97,16 @@ function edit(device) {
   const form = find("#device-form");
   form.reset();
   form.querySelector(".dialog-feedback").textContent = "";
-  form.dataset.deviceId = device?.id || "";
-  find("#device-dialog-title").textContent = device ? "Editar equipamento" : "Adicionar equipamento";
-  const help = find("#device-form-help");
-  help.textContent = device
-    ? "Deixe senha e token vazios para manter os valores guardados."
-    : "Cadastre o endereço e acesso SSH. Destino, horário e retenção ficam nas opções avançadas.";
-  const advanced = find("#device-advanced");
-  if (advanced) advanced.open = false;
   if (device) {
     for (const [key, value] of Object.entries(device)) {
       const field = form.elements.namedItem(key);
-      if (!field || key === "password" || key === "token" || key === "id") continue;
+      if (!field || key === "password" || key === "token") continue;
       if (field.type === "checkbox") field.checked = value;
       else field.value = value;
     }
   }
-  updateScheduleFields();
   find("#device-dialog").showModal();
 }
-function updateScheduleFields() {
-  const form = find("#device-form");
-  const frequency = form.elements.frequency.value;
-  form.elements.day.closest("label").hidden = !["weekly", "monthly"].includes(frequency);
-  form.elements.interval.closest("label").hidden = frequency !== "interval";
-}
-find("#device-form").elements.frequency.addEventListener("change", updateScheduleFields);
 function reveal(id) {
   revealId = id;
   revealGeneration += 1;
@@ -207,77 +167,33 @@ function render() {
     card.append(node("span", name), node("strong", value));
     indicators.append(card);
   });
-  const overview = find("#overview-status");
-  if (overview) {
-    overview.replaceChildren();
-    const summary = node("p", "Equipamentos: " + devices.length + " · Ativos: " + active.length + " · Falhas: " + state.backup_counts.failed + " · Pendentes de migração: " + devices.filter(d => d.migration_pending).length);
-    overview.append(summary);
-  }
   const body = find("#devices");
   body.replaceChildren();
-  const search = (find("#device-search")?.value || "").toLowerCase();
-  const typeFilter = find("#device-type")?.value || "";
-  const stateFilter = find("#device-state")?.value || "";
-  const filtered = devices.filter(device => {
-    if (search && !(device.name.toLowerCase().includes(search) || (device.host + "").toLowerCase().includes(search))) return false;
-    if (typeFilter && device.kind !== typeFilter) return false;
-    if (stateFilter === "active" && (!device.enabled || device.migration_pending)) return false;
-    if (stateFilter === "migration" && !device.migration_pending) return false;
-    if (stateFilter === "disabled" && device.enabled) return false;
-    return true;
-  });
-  const cards = find("#device-cards");
-  cards.replaceChildren();
-  for (const device of filtered) {
+  for (const device of devices) {
     const schedule = device.frequency === "manual" ? "Manual" : label(device.frequency) + " · " + device.time;
-    const statusKind = device.migration_pending ? "none" : (device.enabled ? "ok" : "warn");
-    const statusText = device.migration_pending ? "Migração pendente" : (device.enabled ? "Ativo" : "Desativado");
-    const latestBackup = jobs.find(job => job.device === device.id);
-    const backupText = latestBackup?.result?.file
-      ? label(latestBackup.result.status) + " · " + stamp(latestBackup.finished || latestBackup.created)
-      : (device.migration_pending ? "Histórico indisponível · cadastro importado" : "Sem backup registrado");
-    const sshJobs = state.jobs.filter(job => job.device === device.id && job.operation === "connection");
-    const latestSsh = sshJobs[0];
-    const sshText = latestSsh
-      ? (latestSsh.state === "done" ? "SSH OK" : latestSsh.state === "failed" ? label(latestSsh.result.status) : label(latestSsh.state)) + " · " + stamp(latestSsh.finished || latestSsh.created)
-      : "Sem teste SSH"; // latest evidence per device.
-    const row = body.insertRow();
-    const statusCell = row.insertCell();
-    statusCell.append(badge(statusText, statusKind));
-    [device.name, backupText, sshText, schedule].forEach(value => { row.insertCell().textContent = value; });
+    const row = cells(body, [device.name, label(device.kind), device.host + " / " + device.port, schedule,
+      device.migration_pending ? "Migração pendente" : (device.enabled ? "Ativo" : "Desativado")]);
     const actions = row.insertCell();
     actions.className = "actions";
     const id = device.id;
     const queued = (name, operation) => button(name, () => run(operation, {id}, "Operação adicionada à fila."));
-    actions.append(button("Testar SSH", () => testSsh(device), true),
-      button("Backup agora", () => run("backup", {id}, "Operação adicionada à fila.")));
-    const moreItems = [["Editar", () => edit(device)],
-      ["Histórico", () => {find("#history-device").value = id; showHistory(); document.querySelector('.tab[data-tab="history"]').click();}],
-      ["Credenciais", () => reveal(id)],
-      ["Verificar último", () => run("verify", {id}, "Operação adicionada à fila.")],
-      ["Testar Telegram", () => run("telegram_test", {id}, "Operação adicionada à fila.")]];
-    if (state.recovery) moreItems.push(["Enviar último", () => run("send", {id}, "Operação adicionada à fila.")]);
-    if (device.migration_pending) moreItems.unshift(["Validar backup local", () => run("preview", {id}, "Operação adicionada à fila.")]);
-    moreItems.push([device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")]);
-    moreItems.push(["Remover", () => { if (window.confirm("Remover o cadastro de " + device.name + "?")) run("remove", {id, confirm: true}, "Equipamento removido."); }]);
-    actions.append(moreMenu(moreItems));
-    // mobile card
-    const card = node("div", "");
-    card.className = "device-card";
-    const title = node("div", device.name + " · " + label(device.kind));
-    title.className = "title";
-    const meta = node("div", "");
-    meta.className = "meta";
-    meta.append(node("span", "Estado: " + statusText), node("span", "Backup: " + backupText),
-      node("span", "SSH: " + sshText), node("span", "Agendamento: " + schedule),
-      node("span", "Endereço: " + device.host + ":" + device.port));
-    const cardActions = node("div", "");
-    cardActions.className = "actions";
-    cardActions.append(button("Testar SSH", () => testSsh(device), true), button("Backup", () => run("backup", {id}, "Operação adicionada à fila.")), moreMenu(moreItems)); // end card actions.
-    card.append(title, meta, cardActions);
-    cards.append(card);
+    actions.append(button("Editar", () => edit(device)), button("Testar SSH", () => testSsh(device)),
+      button("Histórico", () => {find("#history-device").value = id; showHistory(); find("#history-device").focus();}),
+      button("Credenciais", () => reveal(id)));
+    if (device.migration_pending) {
+      actions.append(queued("Validar backup local", "preview"));
+    } else {
+      actions.append(queued("Backup agora", "backup"), queued("Verificar último", "verify"),
+        queued("Testar Telegram", "telegram_test"),
+        button(device.enabled ? "Desativar" : "Ativar", () => run("toggle", {id}, "Equipamento atualizado.")));
+      if (state.recovery) actions.append(queued("Enviar último", "send"));
+    }
+    actions.append(button("Remover", () => {
+      if (window.confirm("Remover o cadastro de " + device.name + "? Os backups existentes serão preservados.")) {
+        run("remove", {id, confirm: true}, "Equipamento removido.");
+      }
+    }));
   }
-  if (!filtered.length) { cells(body, ["Nenhum equipamento encontrado."]).firstChild.colSpan = 6; }
   if (!devices.length) cells(body, ["Nenhum equipamento cadastrado."]).firstChild.colSpan = 6;
   selectOptions(find("#history-device"), devices.map(device => [device.id, device.name]));
   selectOptions(find("#history-operation"), ["backup", "connection", "verify", "send", "telegram_test", "preview"].map(value => [value, label(value)]));
@@ -286,7 +202,7 @@ function render() {
   diagnostics.replaceChildren();
   Object.entries({"Versão do addon": state.version, "Worker": scheduler, "Banco de dados": "SQLite acessível",
     "Espaço livre": size(state.disk_free), "Chaves de host SSH": state.known_hosts ? "Arquivo presente" : "Arquivo ausente",
-    "Formato dos backups": "ZIP aberto (descompactável)",
+    "Formato dos backups": state.recovery ? "ZIP cifrado" : "ZIP de armazenamento local",
     "Migração pendente": devices.filter(device => device.migration_pending).length
   }).forEach(([key, value]) => diagnostics.append(node("dt", key), node("dd", value)));
   showHistory();
@@ -294,18 +210,14 @@ function render() {
 let sshGeneration = 0;
 let sshDevice;
 
-function sshProgress(message, nextStep = "Você pode fechar esta janela; o cadastro e o teste continuam no histórico.") {
+function sshProgress(message) {
   find("#ssh-result").textContent = message;
-  find("#ssh-next-step").textContent = nextStep;
-  find("#ssh-result").dataset.kind = "info";
   find("#ssh-progress").hidden = false;
-  find("#ssh-inspect").hidden = true;
-  find("#ssh-close").textContent = "Fechar e acompanhar depois";
+  find("#ssh-close").textContent = "Fechar";
 }
 
-function sshFinish(message, canInspect = false, nextStep = "") {
+function sshFinish(message, canInspect = false) {
   find("#ssh-result").textContent = message;
-  find("#ssh-next-step").textContent = nextStep;
   find("#ssh-progress").hidden = true;
   find("#ssh-inspect").hidden = !canInspect;
   find("#ssh-close").textContent = "Concluir";
@@ -315,69 +227,28 @@ function sshCurrent(generation) {
   return sshGeneration === generation && find("#ssh-dialog").open;
 }
 
-function sshMessage(test) {
-  const status = test?.result?.status;
-  const address = sshDevice.host + ":" + sshDevice.port;
-  if (test?.state === "done") {
-    return {
-      text: "Comunicação OK com " + address + "." + (test.result.version ? " Versão RouterOS " + test.result.version + "." : ""),
-      kind: "ok", inspect: false
-    };
-  }
-  const messages = {
-    chave_ssh_do_equipamento_pendente: ["O equipamento respondeu, mas ainda não confiamos na chave SSH apresentada. Verifique a impressão digital num console confiável do equipamento antes de continuar.", "warn", true],
-    ssh_chave_alterada: ["A chave SSH mudou desde a última validação. Não continue antes de confirmar a mudança num console confiável do equipamento.", "warn", true],
-    ssh_conexao: ["Não foi possível conectar a " + address + " após novas tentativas. Confira endereço, rota, firewall e porta SSH.", "fail", false],
-    ssh_autenticacao: ["O equipamento recusou a autenticação. Confira o usuário, a senha e se a conta permite SSH.", "fail", false],
-    ssh_negociacao: ["O equipamento respondeu, mas não foi possível negociar os algoritmos SSH. Confira a versão/configuração SSH do equipamento.", "fail", false],
-    ssh_chave_nao_obtida: ["Não foi possível ler a chave SSH apresentada. Confira se o serviço SSH está ativo e acessível.", "fail", false],
-    versao: ["A conexão SSH foi feita, mas não consegui confirmar a versão do RouterOS. Revise as permissões da conta.", "warn", false],
-    dude_incompativel: ["A conexão SSH respondeu, mas o comando de verificação do The Dude falhou. Confira pacote e permissões.", "fail", false]
-  };
-  const [textValue, kind, inspect] = messages[status] || [
-    "O teste SSH terminou sem identificar a causa com segurança (" + label(status || test?.state) + "). Veja o histórico ou tente novamente.",
-    "warn", false
-  ];
-  return {text: textValue, kind, inspect};
-}
-
-async function watchSsh(id, job, generation, phase = "salvo") {
-  let lastTest;
-  const phaseText = phase === "after-save" ? "Ao cadastrar" : "No teste manual"; // phase-specific operator guidance.
+async function watchSsh(id, job, generation) {
   for (let attempt = 0; attempt < 120 && sshCurrent(generation); attempt += 1) {
-    try {
-      const test = await api("connection_status", {id, job});
-      lastTest = test;
-      if (!sshCurrent(generation)) return {state: "cancelled"};
-      if (test.state === "done" || test.state === "failed") {
-        const info = sshMessage(test);
-        sshFinish(info.text, info.inspect, info.inspect
-          ? "A conexão pode prosseguir somente depois de conferir a impressão digital por outra via. Se não reconhecer a chave, feche esta janela e fale com o responsável pela rede."
-          : info.kind === "ok" ? phaseText + ": o cadastro e a comunicação SSH foram confirmados. Se houver problema no backup, use a ação Backup agora."
-          : "O cadastro foi mantido. Corrija o item indicado, depois clique em Testar SSH; só considere pronto quando aparecer Comunicação OK.");
-        find("#ssh-result").dataset.kind = info.kind; // readable final state.
-        await refresh().catch(() => {});
-        return test;
+    const test = await api("connection_status", {id, job});
+    if (!sshCurrent(generation)) return;
+    if (test.state === "done" || test.state === "failed") {
+      const status = test.result.status;
+      const keys = ["chave_ssh_do_equipamento_pendente", "ssh_chave_alterada"];
+      if (test.state === "done") {
+        sshFinish("Conexão SSH aprovada." + (test.result.version ? " RouterOS " + test.result.version + "." : ""));
+      } else {
+        sshFinish(label(status), keys.includes(status));
       }
-      sshProgress(test.state === "running" ? "Acessando o equipamento e verificando autenticação SSH…" : "Cadastro salvo. Aguardando o teste SSH na fila…",
-        "Você pode fechar esta janela; não clique em Salvar novamente. Consulte o resultado no Histórico."); // queue guidance.
-      await new Promise(resolve => setTimeout(resolve, 1500));
-    } catch (error) {
-      if (!sshCurrent(generation)) return {state: "cancelled"};
-      sshProgress("O cadastro foi salvo, mas não consegui consultar o andamento do teste (" + (error.message || "sem resposta") + "). O resultado ainda não está confirmado.",
-        "Não cadastre de novo. Espere alguns segundos e consulte Histórico; se não houver teste SSH, clique em Testar SSH uma vez."); // avoid duplicate save.
-      await new Promise(resolve => setTimeout(resolve, 2500));
+      await refresh().catch(() => {});
+      return;
     }
+    sshProgress(test.state === "running" ? "Testando a conexão com o equipamento…" : "Aguardando a vez na fila de testes…");
+    await new Promise(resolve => setTimeout(resolve, 1500));
   }
-  const info = lastTest ? sshMessage(lastTest) : {text: "O cadastro foi salvo, mas não recebi a confirmação final do teste. O resultado do teste ainda é desconhecido.", kind: "warn", inspect: false};
-  if (sshCurrent(generation)) {
-    sshFinish(info.text, info.inspect, "Não salve novamente. Consulte Histórico; se não houver teste SSH, clique em Testar SSH uma vez.");
-    find("#ssh-result").dataset.kind = info.kind;
-  }
-  return lastTest || {state: "unknown"};
+  if (sshCurrent(generation)) sshFinish("O teste ainda não terminou. Consulte o histórico para acompanhar o resultado.");
 }
 
-async function testSsh(device, options = {}) {
+async function testSsh(device) {
   sshDevice = device;
   const generation = ++sshGeneration;
   find("#ssh-target").textContent = device.name + " · " + device.host + " / " + device.port;
@@ -385,22 +256,15 @@ async function testSsh(device, options = {}) {
   find("#ssh-renew").reset();
   find("#ssh-renew").hidden = true;
   find("#ssh-fingerprint").textContent = "";
-  find("#ssh-result").dataset.kind = options.kind || "info";
-  sshProgress(options.message || "Preparando teste SSH…");
+  sshProgress("Enfileirando o teste SSH…");
   find("#ssh-dialog").showModal();
   try {
-    let queued;
-    if (options.job) queued = {job: options.job};
-    else queued = await api("connection", {id: device.id});
-    return await watchSsh(device.id, queued.job, generation, options.phase || "manual");
+    const queued = await api("connection", {id: device.id});
+    await watchSsh(device.id, queued.job, generation);
   } catch (error) {
-    if (sshCurrent(generation)) {
-      sshFinish("Não consegui iniciar o teste SSH: " + (error.message || "falha sem detalhe") + ". O cadastro pode estar salvo; atualize a lista e confira o histórico antes de tentar novamente.");
-      find("#ssh-result").dataset.kind = "fail";
-    }
-    return {state: "failed", result: {status: error.message || "falha"}};
+    if (sshCurrent(generation)) sshFinish(error.message);
   }
-} // end SSH test handlers.
+}
 
 find("#ssh-inspect").onclick = async () => {
   const generation = sshGeneration;
@@ -476,35 +340,19 @@ find("#reorganize").onclick = () => {
 find("#device-form").onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const submit = form.querySelector('button[type="submit"],button:not([type])');
-  const feedbackInDialog = find("#device-form .dialog-feedback");
   const device = Object.fromEntries(new FormData(form));
-  const id = form.dataset.deviceId || "";
+  const id = device.id;
   delete device.id;
   device.enabled = form.elements.enabled.checked;
-  submit.disabled = true;
-  feedbackInDialog.textContent = "Validando os dados e salvando o cadastro…";
-  feedbackInDialog.dataset.kind = "info";
-  let saved;
   try {
-    saved = await api("save", {id, device});
+    await api("save", {id, device});
+    form.reset();
+    find("#device-dialog").close();
+    feedback.textContent = "Equipamento salvo.";
+    await refresh();
   } catch (error) {
-    feedbackInDialog.textContent = "Não consegui salvar: " + (error.message || "erro sem detalhe") + ". Confira os campos e tente de novo.";
-    feedbackInDialog.dataset.kind = "fail";
-    submit.disabled = false;
-    return;
+    report(error, find("#device-form .dialog-feedback"));
   }
-  const savedDevice = {...device, id: saved.id, migration_pending: false};
-  form.reset();
-  form.dataset.deviceId = "";
-  find("#device-dialog").close();
-  feedback.textContent = "Cadastro salvo. Vou testar a comunicação SSH agora; o resultado aparecerá na janela de teste.";
-  const latest = await refresh().catch(error => {
-    feedback.textContent = "Cadastro salvo. Não consegui atualizar a lista agora (" + (error.message || "sem resposta") + "); vou testar a comunicação com os dados cadastrados.";
-    return null;
-  });
-  const normalizedDevice = latest?.devices.find(item => item.id === saved.id) || savedDevice;
-  await testSsh(normalizedDevice, {phase: "after-save", message: "Cadastro salvo. Enfileirando o teste de comunicação SSH…"}); // save succeeded before the test begins.
 };
 find("#telegram").onsubmit = async event => {
   event.preventDefault();
@@ -566,17 +414,6 @@ find("#reveal-dialog").addEventListener("close", () => {
 });
 page.querySelectorAll("[data-close]").forEach(element => { element.onclick = () => element.closest("dialog").close(); });
 page.querySelectorAll('[id^="history-"]').forEach(element => element.addEventListener("change", showHistory));
-page.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {
-  page.querySelectorAll(".tab").forEach(item => item.classList.remove("active"));
-  tab.classList.add("active");
-  const selected = tab.dataset.tab;
-  page.querySelectorAll(".tab-panel").forEach(panel => { panel.hidden = panel.dataset.tab !== selected; });
-}));
-["device-search","device-type","device-state"].forEach(id => {
-  const el = find("#" + id);
-  if (el) el.addEventListener("input", () => render());
-  if (el) el.addEventListener("change", () => render());
-});
 refresh().then(() => {
   const form = find("#telegram");
   form.elements.chat.value = state.settings.chat || "";

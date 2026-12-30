@@ -11,8 +11,7 @@ header('Referrer-Policy: same-origin');
 $user = $_SESSION['MKA_Usuario'] ?? ($_SESSION['MM_Usuario'] ?? '');
 if (!is_string($user) || $user === '') {
     http_response_code(403);
-    header('Content-Type: text/html; charset=utf-8');
-    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar no MK-AUTH</title><body><p>Sua sessão do MK-AUTH expirou ou não está ativa.</p><p><a href="/admin/login.hhvm">Entrar no MK-AUTH</a></p></body></html>');
+    exit('Sessão do MK-AUTH necessária.');
 }
 $query = $LOADMYSQL->prepare("SELECT a.sha FROM sis_acesso a WHERE a.login=? AND a.ativo='sim' AND EXISTS (SELECT 1 FROM sis_perm p WHERE p.usuario=a.login AND p.nome='perm_backup' AND p.permissao='sim') LIMIT 1");
 if (!$query || !$query->bind_param('s', $user) || !$query->execute()) {
@@ -24,8 +23,7 @@ $allowed = $query->fetch();
 $query->close();
 if (!$allowed) {
     http_response_code(403);
-    header('Content-Type: text/html; charset=utf-8');
-    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acesso negado</title><body><p>Seu usuário não tem permissão Backup em Geral → Backup do MK-AUTH.</p><p><a href="/admin/index.hhvm">Voltar ao painel</a></p></body></html>');
+    exit('Permissão de backup necessária.');
 }
 if (empty($_SESSION['backup_rede_csrf'])) {
     $_SESSION['backup_rede_csrf'] = bin2hex(random_bytes(32));
@@ -117,33 +115,21 @@ function escapeBackup($value) {
 <link rel="stylesheet" href="../../estilos/mk-auth.css">
 <script src="../../scripts/jquery.js"></script>
 <script src="../../scripts/mk-auth.js"></script>
-<link rel="stylesheet" href="app.css?v=panel-20261228-4">
+<link rel="stylesheet" href="app.css?v=batch-readiness">
 </head>
 <body>
 <?php include '../../topo.php'; ?>
 <main id="backup-rede">
-<header class="banner"><h1>Backup MikroTik e The Dude</h1><p>Gerencie, automatize e acompanhe os backups em ZIP, enviados ao Telegram e prontos para descompactar.</p></header>
+<header class="banner"><h1>Backup MikroTik e The Dude</h1><p>Gerencie, automatize e acompanhe os backups dos equipamentos da sua rede.</p></header>
 <p id="feedback" role="status" aria-live="polite"></p>
-<nav class="tabs" role="tablist">
-<button class="tab active" data-tab="overview">Visão geral</button>
-<button class="tab" data-tab="devices">Equipamentos</button>
-<button class="tab" data-tab="history">Histórico</button>
-<button class="tab" data-tab="telegram">Telegram</button>
-<button class="tab" data-tab="settings">Configurações</button>
-</nav>
-<section class="panel tab-panel" data-tab="overview">
-<div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
-<div id="indicators" class="cards"></div>
-<div id="overview-status" class="status-grid"></div>
-</section>
-<section class="panel tab-panel" data-tab="devices" hidden>
+<section class="panel"><div class="toolbar"><h2>Visão geral</h2><button id="refresh" class="secondary">Atualizar indicadores</button></div>
+<div id="indicators" class="cards"></div></section>
+<section class="panel">
 <div class="toolbar"><h2>Equipamentos</h2><div class="actions"><button id="new-device">Adicionar equipamento</button><button id="backup-all" class="secondary" aria-describedby="backup-all-help" disabled>Executar todos</button><button id="reorganize" class="secondary">Reorganizar horários</button></div></div>
 <p id="backup-all-help">Carregando disponibilidade dos backups…</p>
-<div class="filters"><input id="device-search" placeholder="Buscar por nome ou IP…" aria-label="Buscar equipamento"><select id="device-type"><option value="">Tipo</option><option value="routeros">MikroTik</option><option value="dude">The Dude</option></select><select id="device-state"><option value="">Situação</option><option value="active">Ativo</option><option value="migration">Migração pendente</option><option value="disabled">Desativado</option></select></div>
-<div class="scroll"><table><thead><tr><th>Estado</th><th>Equipamento</th><th>Último backup</th><th>Último SSH</th><th>Agendamento</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
-<div id="device-cards" class="device-cards"></div>
+<div class="scroll"><table><thead><tr><th>Equipamento</th><th>Tipo</th><th>Endereço</th><th>Agendamento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="devices"></tbody></table></div>
 </section>
-<section class="panel tab-panel" data-tab="telegram" hidden><h2>Integração Telegram</h2>
+<section class="panel"><h2>Integração Telegram</h2>
 <form id="telegram">
 <div class="fields"><label>Token do bot<input name="token" type="password" maxlength="180" autocomplete="new-password"></label><label>Chat ID<input name="chat" maxlength="25"></label><label>Limite de armazenamento (MB)<input name="limit_mb" type="number" min="128" max="1048576"></label><label>Retenção do histórico (dias)<input name="history_days" type="number" min="1" max="3650"></label></div>
 <div class="actions"><button>Salvar integração</button><button id="discover" type="button" class="secondary">Buscar chats</button><button id="reveal-global" type="button" class="secondary">Visualizar token</button></div>
@@ -151,50 +137,38 @@ function escapeBackup($value) {
 </form>
 <details><summary>Como configurar o bot</summary><ol><li>Crie um bot em <a href="https://t.me/BotFather" rel="noreferrer">BotFather</a> com <code>/newbot</code>.</li><li>Adicione o bot ao destino e permita o envio de documentos.</li><li>Envie <code>/start</code> ao bot ou <code>/start@nome_do_bot</code> no grupo e busque os chats. Depois salve o destino e use a ação de teste em um equipamento.</li></ol></details>
 </section>
-<section class="panel tab-panel" data-tab="history" hidden><h2>Histórico de operações</h2>
+<section class="panel"><h2>Histórico de operações</h2>
 <div class="fields"><label>Equipamento<select id="history-device"></select></label><label>Desde<input id="history-date" type="date"></label><label>Operação<select id="history-operation"></select></label><label>Status<select id="history-state"></select></label></div>
 <div class="scroll"><table><thead><tr><th>Data e hora</th><th>Equipamento</th><th>Operação</th><th>Origem</th><th>Versão</th><th>Arquivo</th><th>Tamanho</th><th>Duração</th><th>Integridade</th><th>Envio</th><th>Resultado</th></tr></thead><tbody id="history"></tbody></table></div>
 </section>
-<section class="panel tab-panel" data-tab="settings" hidden><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
-<dialog id="device-dialog" aria-labelledby="device-dialog-title">
+<section class="panel"><h2>Diagnóstico</h2><dl id="diagnostics"></dl></section>
+<dialog id="device-dialog">
 <form id="device-form">
-<h2 id="device-dialog-title">Adicionar equipamento</h2><input name="id" type="hidden">
-<p id="device-form-help" class="helper">Cadastre os dados usados para acessar e identificar o equipamento.</p>
-<fieldset class="form-section"><legend>Equipamento</legend><div class="fields">
-<label>Nome de exibição<input name="name" maxlength="120" required autocomplete="off" placeholder="Ex.: Borda principal"></label>
+<h2>Equipamento</h2><input name="id" type="hidden">
+<div class="fields">
+<label>Nome<input name="name" maxlength="120" required></label>
 <label>Tipo<select name="kind"><option value="routeros">MikroTik RouterOS</option><option value="dude">The Dude</option></select></label>
-<label>IP ou hostname<input name="host" maxlength="253" required autocomplete="off" placeholder="192.0.2.10"></label>
-<label>Porta SSH<input type="number" name="port" value="22" min="1" max="65535" required inputmode="numeric"></label>
-<label>Usuário SSH<input name="user" maxlength="120" required autocomplete="username"></label>
-<label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"><small>Em branco ao editar: mantém a senha atual.</small></label>
-<label>Arquivo de identidade SSH (opcional)<input name="key" maxlength="80" autocomplete="off" placeholder="Nome instalado no servidor"></label>
-</div></fieldset>
-<details id="device-advanced"><summary>Telegram, agenda e retenção</summary>
-<fieldset class="form-section"><legend>Destino individual (opcional)</legend><div class="fields">
-<label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"><small>Em branco ao editar: mantém o token atual.</small></label>
-<label>Chat ID individual<input name="chat" maxlength="25" inputmode="numeric" placeholder="-1001234567890"></label>
-<label>Armazenamento<select name="mode"><option value="local">Só neste servidor</option><option value="telegram">Telegram (ZIP)</option><option value="both">Servidor e Telegram (ZIP)</option></select></label>
-</div></fieldset>
-<fieldset class="form-section"><legend>Agenda e retenção</legend><div class="fields">
+<label>IP ou hostname<input name="host" maxlength="253" required></label><label>Porta SSH<input type="number" name="port" value="22" min="1" max="65535" required></label>
+<label>Usuário SSH<input name="user" maxlength="120" required></label><label>Senha SSH<input name="password" type="password" maxlength="500" autocomplete="new-password"></label>
+<label>Arquivo de identidade SSH<input name="key" maxlength="80"></label><label>Token individual<input type="password" name="token" maxlength="180" autocomplete="new-password"></label>
+<label>Chat ID individual<input name="chat" maxlength="25"></label><label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
 <label>Periodicidade<select name="frequency"><option value="manual">Manual</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="interval">Intervalo</option></select></label>
-<label>Horário do servidor<input name="time" type="time" value="02:00" required></label>
-<label>Dia da semana (1–7) / dia do mês (1–31)<input type="number" name="day" value="1" min="1" max="31" required></label>
+<label>Dia (1 a 7 na semana, 1 a 31 no mês)<input type="number" name="day" value="1" min="1" max="31" required></label>
 <label>Intervalo (minutos)<input type="number" name="interval" value="60" min="15" max="10080" required></label>
-<label>Quantidade de backups<input type="number" name="count" value="10" min="1" max="500" required></label>
+<label>Armazenamento<select name="mode"><option value="local">Local</option><option value="telegram">Telegram</option><option value="both">Local e Telegram</option></select></label>
+<label>Quantidade para retenção<input type="number" name="count" value="10" min="1" max="500" required></label>
 <label>Dias de retenção<input type="number" name="days" value="30" min="1" max="3650" required></label>
-</div></fieldset>
-<label class="notes-label">Observações<textarea name="notes" maxlength="500" rows="3"></textarea></label>
-</details>
-<label class="checkbox enable-control"><input type="checkbox" name="enabled" checked> Ativar agendamento e permitir backups em lote</label>
-<p class="dialog-feedback" role="status" aria-live="polite"></p>
-<div class="actions"><button>Salvar equipamento</button><button type="button" data-close class="secondary">Cancelar</button></div>
+<label>Observações<textarea name="notes" maxlength="500"></textarea></label>
+<label class="checkbox"><input type="checkbox" name="enabled" checked> Ativo</label>
+</div>
+<p class="dialog-feedback" role="status"></p>
+<div class="actions"><button>Salvar</button><button type="button" data-close class="secondary">Cancelar</button></div>
 </form>
 </dialog>
 <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
 <h2 id="ssh-dialog-title">Teste SSH</h2>
 <p id="ssh-target"></p>
-<p id="ssh-result" role="status" aria-live="polite"></p>
-<p id="ssh-next-step" class="helper"></p>
+<p id="ssh-result" role="status"></p>
 <progress id="ssh-progress" aria-label="Andamento do teste SSH"></progress>
 <button id="ssh-inspect" class="secondary" type="button" hidden>Ver chave apresentada</button>
 <form id="ssh-renew" autocomplete="off" hidden>
@@ -219,6 +193,6 @@ function escapeBackup($value) {
 </main>
 <?php include '../../baixo.php'; ?>
 <script src="../../menu.js.php"></script>
-<script src="app.js?v=panel-20261228-4" defer></script>
+<script src="app.js?v=ssh-credentials" defer></script>
 </body>
 </html>
